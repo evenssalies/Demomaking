@@ -1,0 +1,108 @@
+<!DOCTYPE HTML>
+<html lang="">
+
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title> objet (FRq) </title>
+	<style type="text/css">
+		body {
+			padding: 0;
+			margin: 0
+		}
+
+		body {
+			font-family: system-ui;
+			text-align: center;
+			color: black;
+			background-color: pink
+		}
+	</style>
+	<script src="http://www.evens-salies.com/coding/p5/p5.js"></script>
+	<script type="application/javascript">
+
+		// objet littéral 1
+		var personne = {
+			// 4 propriétés
+			nom: {						// 1 membre: 1 valeur
+				prenom: 'alex',			// 1 sous.membre/propriété: 1 valeur
+				nomfamille: 'mutel'
+			},
+			age: 47,
+			sexe: 'male',
+			interets: ['coding', 'music'],
+			// 2 méthodes
+			bio: function () {
+				alert(this.nom[0] + ' ' + this.nom[1] + ' a ' + this.age + ' ans. Il aime ' + this.interets[0] + ' et ' + this.interets[1] + '.');
+			},
+			salutation: function () {
+				alert('Bonjour ! Je suis ' + this.nom[0] + '.');
+			}	// Appeler dans la console avec personne.salutation()
+		}		// this est l'équivalent de personne
+
+		// objet littéral 2
+		var monNomDeDonnee = 'hauteur';
+
+		// objet littéral 3
+		var maValeurDeDonnee = '1.75m';
+		
+		personne.monNomDeDonnee = maValeurDeDonnee;		// La variable monNomDeDonnee pointe vers la valeur maValeurDeDonnee
+
+		function setup() {
+			createCanvas(windowWidth, windowHeight);
+			personne.yeux =
+				'noisettes';						// Ajout d'une propriété
+			personne.auRevoir =
+				function () { alert("Bye world"); }	// Ajout d'une méthode
+		}
+
+		function draw() {
+			background(150, 200, 50);
+
+			stroke(255, 30, 170);
+			strokeWeight(50);
+			let bout = 200 * abs(cos(frameCount / 24));
+			line(0, 0, width / 2 + bout, height / 2 + bout * height / width);
+
+			stroke(255);
+			translate(width / 2 + bout, height / 2 + bout * height / width);
+			rotate(frameCount / 90);
+			push();
+			strokeWeight(10);
+			textSize(150);
+			text(personne.yeux, 0, 0);				// avec ou sans this
+			rotate(-180);
+			textSize(150);
+			text(personne.nom.nomfamille, 0, 0);
+			rotate(90);
+			textSize(120);
+			text(personne['interets'][0], 0, 0);	// Inconv. : connaître la pos
+			rotate(45);
+			textSize(100);
+
+			// Modification de propriétés
+			translate(200, 200);
+			push();
+			rotate(-frameCount / 6);
+			text(personne.interets[1], 0, 0);
+			pop();
+			push();
+			fill(220, 20, 20);
+			stroke(100, 250, 250);
+			strokeWeight(20);
+			translate(50, 50);
+			rotate(0);
+			personne.age = 1 + frameCount % 47	// Modification
+			textSize(4 * personne.age);
+			text(personne.age + ' ' + personne.monNomDeDonnee, 0, 0);
+			pop();
+			pop();
+		}
+
+	</script>
+</head>
+
+<body>
+</body>
+
+</html>
