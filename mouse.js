@@ -1,5 +1,5 @@
 function setup() {
-  createCanvas(640,480)
+  createCanvas(640,480);
 }
 
 function draw() {
@@ -8,6 +8,5 @@ function draw() {
   } else {
     fill(255);
   } 
-  ellipse(mouseX, mouseY, 80, 80);
+  ellipse(mouseX, mouseY, 2, 2);
 }
-
