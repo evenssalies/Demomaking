@@ -22,14 +22,14 @@
       body > p:first-of-type b:hover {text-shadow: 2px 0 rgba(0, 255, 255, 0.6), -2px 0 rgba(255, 0, 255, 0.6)}
       .frame {position: relative; display: inline-block}
       body > p, body > footer {zoom: var(--fit, 1)} /* mise à l'échelle de la hauteur de la fenêtre, calculée par fit() dans le script */
-      body > p:first-of-type {padding-right: var(--credits-pad, 0)} /* les crédits s'écartent du terminal sans passer sur deux lignes : voir fit() */
+      body > p:first-of-type {padding-inline: var(--credits-pad, 0)} /* les crédits s'écartent du terminal des deux côtés, pour rester centrés : voir fit() */
       .frame img {display: block; filter: url(#key)} /* les pixels clairs de l'image passent devant les notes, le noir reste transparent */
       p:nth-of-type(2) > img, p:nth-of-type(3) > img {mix-blend-mode: screen} /* fond noir transparent : les notes se voient à travers */
       .heart {display: none; position: fixed; z-index: 2; pointer-events: none; line-height: 0}
       * {cursor: none !important} /* le cœur remplace la flèche partout sur la page */
       #stars {position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none}
       #sound {position: relative; left: 399px; box-sizing: content-box; width: 10ch; text-align: left; font: 10px monospace; color: #33ff33; background: #000; border: 0; padding: 2px 4px}
-      .term {position: fixed; top: 0; bottom: 0; right: 0; z-index: 1; width: 64ch; margin: 0; padding: 4px 0 4px 4px; font: 8px/10px monospace; text-align: right; color: #33ff33; text-shadow: 0 0 3px #33ff33; background: rgba(0, 0, 0, 0.85); overflow: hidden; pointer-events: none}
+      .term {position: fixed; top: 0; bottom: 0; right: 0; z-index: 1; width: 26ch; margin: 0; padding: 4px 0 4px 4px; font: 8px/10px monospace; text-align: right; color: #33ff33; text-shadow: 0 0 3px #33ff33; background: rgba(0, 0, 0, 0.85); overflow: hidden; pointer-events: none}
       .eye {position: absolute; top: 121px; width: 10px; height: 10px; border-radius: 50%; mix-blend-mode: color; pointer-events: none}
       .eye.l {left: 174px}
       .eye.r {left: 214px}
@@ -106,9 +106,9 @@
       // le terminal (fixe, hors échelle) couvre la droite : le pied de page s'écarte de sa largeur, exprimée avant l'échelle
       const term = document.getElementById('term').getBoundingClientRect().width / f;
       document.body.style.setProperty('--term-pad', term + 'px');
-      // les crédits s'écartent du terminal, sans que leur ligne la plus longue passe sur deux lignes (ce qui ferait baisser f)
+      // les crédits s'écartent du terminal des deux côtés (pour rester centrés), sans que leur ligne la plus longue passe sur deux lignes (ce qui ferait baisser f)
       const line = Math.max(...[...document.querySelectorAll('body > p:first-of-type b')].map(b => b.getBoundingClientRect().width)) / f;
-      const room = document.documentElement.clientWidth / f - line - 2; // 2 px de marge contre l'arrondi
+      const room = (document.documentElement.clientWidth / f - line) / 2 - 1; // de chaque côté ; 1 px de marge contre l'arrondi
       document.body.style.setProperty('--credits-pad', Math.max(0, Math.min(term, room)) + 'px');
     };
     fit();
