@@ -22,7 +22,7 @@
       body > p:first-of-type b:hover {text-shadow: 2px 0 rgba(0, 255, 255, 0.6), -2px 0 rgba(255, 0, 255, 0.6)}
       .frame {position: relative; display: inline-block}
       body > p, body > footer {zoom: var(--fit, 1)} /* mise à l'échelle de la hauteur de la fenêtre, calculée par fit() dans le script */
-      body > p:first-of-type {padding-right: var(--term-pad, 0)} /* les crédits s'écartent du terminal, comme le pied de page */
+      body > p:first-of-type {padding-right: var(--credits-pad, 0)} /* les crédits s'écartent du terminal sans passer sur deux lignes : voir fit() */
       .frame img {display: block; filter: url(#key)} /* les pixels clairs de l'image passent devant les notes, le noir reste transparent */
       p:nth-of-type(2) > img, p:nth-of-type(3) > img {mix-blend-mode: screen} /* fond noir transparent : les notes se voient à travers */
       .heart {display: none; position: fixed; z-index: 2; pointer-events: none; line-height: 0}
@@ -99,11 +99,17 @@
     // Mise à l'échelle : le contenu entier tient dans la hauteur de la fenêtre, sans barre de défilement
     const fit = () => {
       document.body.style.setProperty('--fit', 1);
+      document.body.style.setProperty('--credits-pad', 0);
       const natural = document.documentElement.scrollHeight; // hauteur à l'échelle 1
       const f = Math.min(1, (document.documentElement.clientHeight - 2) / natural); // 2 px de marge contre l'arrondi
       document.body.style.setProperty('--fit', f);
-      // le terminal (fixe, hors échelle) couvre la droite : les crédits et le pied de page s'écartent de sa largeur, exprimée avant l'échelle
-      document.body.style.setProperty('--term-pad', document.getElementById('term').getBoundingClientRect().width / f + 'px');
+      // le terminal (fixe, hors échelle) couvre la droite : le pied de page s'écarte de sa largeur, exprimée avant l'échelle
+      const term = document.getElementById('term').getBoundingClientRect().width / f;
+      document.body.style.setProperty('--term-pad', term + 'px');
+      // les crédits s'écartent du terminal, sans que leur ligne la plus longue passe sur deux lignes (ce qui ferait baisser f)
+      const line = Math.max(...[...document.querySelectorAll('body > p:first-of-type b')].map(b => b.getBoundingClientRect().width)) / f;
+      const room = document.documentElement.clientWidth / f - line - 2; // 2 px de marge contre l'arrondi
+      document.body.style.setProperty('--credits-pad', Math.max(0, Math.min(term, room)) + 'px');
     };
     fit();
     addEventListener('resize', fit);
