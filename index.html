@@ -2,7 +2,7 @@
 <!-- html 5 -->
 
 <!-- Début du document -->
-<html lang="">                                                                  
+<html lang="fr">                                                                  
 
   <!-- Entête -->
   <head>
@@ -18,24 +18,352 @@
       /* Propriétés padding, ..., color, ... */
       body {padding: 0; margin: 0}
       body {font-family: system-ui; text-align: center; color: rgba(192, 170, 199, 0.74); background-color: rgb(0, 0, 0)}
+      body::before {content: ""; position: fixed; inset: 0; pointer-events: none; background: repeating-linear-gradient(to bottom, transparent 0 2px, rgba(0, 0, 0, 0.12) 2px 3px)}
+      body > p:first-of-type b:hover {text-shadow: 2px 0 rgba(0, 255, 255, 0.6), -2px 0 rgba(255, 0, 255, 0.6)}
+      .frame {position: relative; display: inline-block}
+      body > p, body > footer {zoom: var(--fit, 1)} /* mise à l'échelle de la hauteur de la fenêtre, calculée par fit() dans le script */
+      .frame img {display: block; filter: url(#key)} /* les pixels clairs de l'image passent devant les notes, le noir reste transparent */
+      p:nth-of-type(2) > img, p:nth-of-type(3) > img {mix-blend-mode: screen} /* fond noir transparent : les notes se voient à travers */
+      .heart {display: none; position: fixed; z-index: 2; pointer-events: none; line-height: 0}
+      * {cursor: none !important} /* le cœur remplace la flèche partout sur la page */
+      #stars {position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none}
+      #sound {position: relative; left: 399px; box-sizing: content-box; width: 10ch; text-align: left; font: 10px monospace; color: #33ff33; background: #000; border: 0; padding: 2px 4px}
+      .term {position: fixed; top: 0; bottom: 0; right: 0; z-index: 1; width: 64ch; margin: 0; padding: 4px 0 4px 4px; font: 8px/10px monospace; text-align: right; color: #33ff33; text-shadow: 0 0 3px #33ff33; background: rgba(0, 0, 0, 0.85); overflow: hidden; pointer-events: none}
+      .eye {position: absolute; top: 121px; width: 10px; height: 10px; border-radius: 50%; mix-blend-mode: color; pointer-events: none}
+      .eye.l {left: 174px}
+      .eye.r {left: 214px}
+      @media (prefers-reduced-motion: no-preference) {
+        @keyframes wave {
+          0%, 100% {transform: skewX(0)}
+          10% {transform: skewX(calc(var(--mid) * -1.76deg))}
+          20%, 30% {transform: skewX(calc(var(--mid) * -2.85deg))}
+          40% {transform: skewX(calc(var(--mid) * -1.76deg))}
+          50% {transform: skewX(0)}
+          60% {transform: skewX(calc(var(--mid) * 1.76deg))}
+          70%, 80% {transform: skewX(calc(var(--mid) * 2.85deg))}
+          90% {transform: skewX(calc(var(--mid) * 1.76deg))}
+        }
+        @keyframes sway {0%, 100% {transform: translateX(0) scale(1)} 25% {transform: translateX(calc(var(--bottom) * -60px)) scale(calc(1 - var(--bottom) * 0.3))} 50% {transform: translateX(0) scale(1)} 75% {transform: translateX(calc(var(--bottom) * 60px)) scale(calc(1 - var(--bottom) * 0.3))}}
+        @keyframes eye-l {0%, 100% {background-color: #ff40d0} 50% {background-color: #40ffd0}}
+        @keyframes eye-r {0%, 100% {background-color: #40ffd0} 50% {background-color: #ff40d0}}
+        p:nth-of-type(2) > img {animation: wave 6s linear infinite}
+        p:nth-of-type(3) > img {animation: sway 6s ease-in-out infinite}
+        .eye.l {animation: eye-l 30s ease-in-out infinite}
+        .eye.r {animation: eye-r 30s ease-in-out infinite}
+        .cursor {animation: blink 1s steps(1) infinite}
+        .term.glitch {animation: glitch 0.4s steps(4)}
+        @keyframes glitch {
+          0% {transform: none; text-shadow: 0 0 3px #33ff33}
+          25% {transform: skewX(6deg) translateX(-4px); text-shadow: -3px 0 #f0f, 3px 0 #0ff}
+          50% {transform: skewX(-4deg) translateX(3px); text-shadow: 3px 0 #f0f, -3px 0 #0ff}
+          75% {transform: translateY(2px) skewX(2deg); text-shadow: 0 0 3px #33ff33}
+          100% {transform: none; text-shadow: 0 0 3px #33ff33}
+        }
+        @keyframes blink {50% {opacity: 0}}
+      }
     </style>
    </head>
   <!-- Corps-->
   <body>
+  <svg width="0" height="0" style="position: absolute">
+    <!-- luminance -> alpha : le noir de l'image devient transparent -->
+    <filter id="key" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  10 10 10 0 0"/></filter>
+    <!-- déformation : la carte de déplacement (lens-map) est recalculée à chaque image par le script -->
+    <filter id="lens" color-interpolation-filters="sRGB"><feImage id="lens-map" preserveAspectRatio="none" result="map"/><feDisplacementMap in="SourceGraphic" in2="map" scale="120" xChannelSelector="R" yChannelSelector="G"/></filter>
+  </svg>
   <p>
     <b>mestaty, roukmoute, ulrick^MoonShine, xoofx, xt95</b><br/>
     <b>Ex-member: xtrium (2007-2013), hepterida^Invaders^MoonShine, bexxx^MoonShine (2024)</b><br/>
     <b>hepterida & bexxx, thanks for your beautiful graphs; sorry for not having composed some sound for you! (ulrick)</b><br/>
+    <button id="sound" hidden>sound: off</button>
   </p>
   <p>
     hepterida<br/>
-    <img src="https://media.demozoo.org/screens/s/70/00/64cd.336029.png"/><br/>
+    <span class="frame"><img src="https://media.demozoo.org/screens/s/70/00/64cd.336029.png"/><span class="eye l"></span><span class="eye r"></span></span><br/>
     <img src="https://media.demozoo.org/screens/s/53/b5/e8ba.335941.png"/>
   </p>
   <p>
     bexxx<br/>
     <img src="https://media.demozoo.org/screens/s/11/f6/7e1a.335980.png"/>
   </p>
+  <canvas id="stars"></canvas>
+  <pre id="term" class="term"></pre>
+  <script type="module">
+    import { groups } from './groups.js';
+    // Séquence de 60 s, trois phases de 20 s : les étoiles tournent dans un sens, puis dans l'autre ; le logo du milieu (phases 1 et 3) et celui du bas (phases 2 et 3) s'animent
+    const sequence = [{spin: 1, mid: true, bottom: false}, {spin: -1, mid: false, bottom: true}, {spin: 1, mid: true, bottom: true}];
+    const sequenceStart = performance.now();
+    const current = () => sequence[Math.floor((performance.now() - sequenceStart) / 20000) % sequence.length];
+    const level = {spin: 1, mid: 0, bottom: 0}; // niveaux adoucis : ils glissent d'une phase à l'autre au lieu de basculer
+    // Mise à l'échelle : le contenu entier tient dans la hauteur de la fenêtre, sans barre de défilement
+    const fit = () => {
+      document.body.style.setProperty('--fit', 1);
+      const natural = document.documentElement.scrollHeight; // hauteur à l'échelle 1
+      const f = Math.min(1, (document.documentElement.clientHeight - 2) / natural); // 2 px de marge contre l'arrondi
+      document.body.style.setProperty('--fit', f);
+      // le terminal (fixe, hors échelle) couvre la droite : le pied de page s'écarte de sa largeur, exprimée avant l'échelle
+      document.body.style.setProperty('--term-pad', document.getElementById('term').getBoundingClientRect().width / f + 'px');
+    };
+    fit();
+    addEventListener('resize', fit);
+    addEventListener('load', fit); // les images changent la hauteur : on refait le calcul une fois chargées
+    if (matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+      const tick = () => {
+        const ph = current();
+        level.spin += (ph.spin - level.spin) * 0.012;
+        level.mid += ((ph.mid ? 1 : 0) - level.mid) * 0.012;
+        level.bottom += ((ph.bottom ? 1 : 0) - level.bottom) * 0.012;
+        document.body.style.setProperty('--mid', level.mid); // lu par les images @keyframes wave et sway
+        document.body.style.setProperty('--bottom', level.bottom);
+        requestAnimationFrame(tick);
+      };
+      tick();
+    }
+    // Notes de musique 3D qui partent du pompon du bonnet du Père Noël ; absent si l'utilisateur demande moins d'animations
+    if (matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+      const canvas = document.getElementById('stars');
+      const ctx = canvas.getContext('2d');
+      const notes = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+      const pompom = {x: 284, y: 74}; // pompon du bonnet, en pixels de l'image hepterida
+      const newNote = (z) => ({angle: Math.random() * 2 * Math.PI, z, note: notes[Math.floor(Math.random() * notes.length)]});
+      const stars = Array.from({length: 100}, () => newNote(0.02 + Math.random() * 0.98));
+      const midLogo = document.querySelector('p:nth-of-type(2) > img');
+      const blur = document.createElement('div'); // flou local du logo du milieu, seulement sous les notes qui le traversent
+      blur.style.cssText = 'position: fixed; inset: 0; pointer-events: none; backdrop-filter: blur(3px); display: none';
+      document.body.append(blur);
+      const resize = () => { canvas.width = document.documentElement.clientWidth; canvas.height = document.documentElement.clientHeight; };
+      resize();
+      addEventListener('resize', resize);
+      const frame = () => {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        const img = document.querySelector('.frame img');
+        const box = img.getBoundingClientRect();
+        const k = box.width / img.naturalWidth;
+        const ox = box.left + pompom.x * k;
+        const oy = box.top + pompom.y * k;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (const s of stars) {
+          s.z -= 0.0005;
+          if (s.z <= 0.02) Object.assign(s, newNote(1));
+        }
+        stars.sort((a, b) => b.z - a.z);
+        const r = midLogo.getBoundingClientRect();
+        // zone intérieure du logo (à 20 % de chaque bord) : seule une note qui y entre déclenche le flou
+        const lb = {left: r.left + r.width * 0.2, right: r.right - r.width * 0.2, top: r.top + r.height * 0.2, bottom: r.bottom - r.height * 0.2};
+        const masks = []; // du plus loin au plus près : la note de devant est dessinée en dernier
+        for (const s of stars) {
+          const dist = (1 - s.z) * 1225; // distance proportionnelle au temps : les notes proches ne filent plus à la fin
+          const a = s.angle + dist * 0.005 * level.spin; // spirale : la note tourne d'autant plus qu'elle s'éloigne du pompon, dans le sens courant
+          const px = ox + Math.cos(a) * dist;
+          const py = oy + Math.sin(a) * dist;
+          const size = 3 + (1 - s.z) ** 3 * 33;
+          ctx.font = `${size}px system-ui`;
+          const p = 1 - s.z;
+          const v = Math.round(255 * (p < 0.9 ? p / 0.9 : (1 - p) / 0.1));
+          ctx.fillStyle = `rgb(${v}, ${v}, ${v})`;
+          // lueur d'autant plus forte que la note est proche : à un croisement, la note de devant brille sur celle de derrière
+          ctx.shadowColor = 'rgba(255, 255, 255, 0.9)';
+          ctx.shadowBlur = p ** 2 * 20;
+          ctx.fillText(s.note, px, py);
+          if (px > lb.left && px < lb.right && py > lb.top && py < lb.bottom) masks.push(`radial-gradient(circle ${size}px at ${px}px ${py}px, #000 30%, transparent 70%)`);
+        }
+        blur.style.display = masks.length ? 'block' : 'none';
+        blur.style.maskImage = masks.join(', ');
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    }
+    // Traînées : une copie du logo bexxx tous les 5 px de déplacement, qui reste puis s'efface avec retard
+    if (matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+      const logo = document.querySelector('p:nth-of-type(3) > img');
+      let last = null;
+      const trail = () => {
+        if (level.bottom < 0.01) { requestAnimationFrame(trail); return; } // pas de traînée tant que le logo du bas ne bouge pas
+        const r = logo.getBoundingClientRect();
+        const x = r.left + r.width / 2 + scrollX;
+        const y = r.top + r.height / 2 + scrollY;
+        if (!last || Math.hypot(x - last.x, y - last.y) >= 5) {
+          last = {x, y};
+          const ghost = logo.cloneNode();
+          ghost.style.cssText = `position: absolute; z-index: -1; pointer-events: none; mix-blend-mode: screen; left: ${r.left + scrollX}px; top: ${r.top + scrollY}px; width: ${r.width}px; height: ${r.height}px`;
+          document.body.append(ghost);
+          ghost.animate([{opacity: 0.4, offset: 0}, {opacity: 0.4, offset: 0.3}, {opacity: 0}], {duration: 1200, fill: 'forwards'}).onfinish = () => ghost.remove();
+        }
+        requestAnimationFrame(trail);
+      };
+      requestAnimationFrame(trail);
+    }
+    // Lentille gravitationnelle : une masse invisible passe derrière le logo du milieu et le déforme
+    if (matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+      const logo = document.querySelector('p:nth-of-type(2) > img');
+      const lensMap = document.getElementById('lens-map');
+      const W = 96, H = 68, C = 4, E = 30; // carte de cellules de 4 px ; E : taille de la masse, en pixels de l'image
+      const cv = document.createElement('canvas');
+      cv.width = W; cv.height = H;
+      // willReadFrequently : sans lui, toDataURL attend le GPU à chaque image (environ 17 ms)
+      const cvx = cv.getContext('2d', { willReadFrequently: true });
+      const data = cvx.createImageData(W, H);
+      let t = 0;
+      let mapReady = false; // le filtre ne s'applique qu'une fois la première carte chargée, pour éviter un saut
+      const disp = document.querySelector('#lens feDisplacementMap');
+      const warp = () => {
+        const k = level.mid; // force de la lentille : 0 hors de sa phase, 1 pleine
+        logo.style.filter = k > 0.01 && mapReady ? 'url(#lens)' : 'none';
+        if (k <= 0.01) { requestAnimationFrame(warp); return; }
+        disp.setAttribute('scale', 120 * k);
+        t += 0.005;
+        const bx = 192 + 150 * Math.cos(t), by = 136 + 70 * Math.sin(1.7 * t); // position de la masse, en pixels de l'image
+        for (let j = 0; j < H; j++) {
+          for (let i = 0; i < W; i++) {
+            const dx = (i + 0.5) * C - bx, dy = (j + 0.5) * C - by;
+            const d2 = Math.max(dx * dx + dy * dy, E * E / 4);
+            const k = -E * E / d2; // le logo est tiré vers la masse, en plus près autour d'elle
+            const o = (j * W + i) * 4;
+            data.data[o] = 127.5 + dx * k * 2.125; // canal R : déplacement en x, échelle 120 du filtre
+            data.data[o + 1] = 127.5 + dy * k * 2.125; // canal G : déplacement en y
+            data.data[o + 2] = 0;
+            data.data[o + 3] = 255;
+          }
+        }
+        cvx.putImageData(data, 0, 0);
+        lensMap.setAttribute('href', cv.toDataURL());
+        requestAnimationFrame(warp);
+      };
+      warp();
+      const probe = new Image();
+      probe.onload = () => { mapReady = true; };
+      probe.src = lensMap.getAttribute('href');
+    }
+    // Cœur rouge bosselé qui suit la souris partout sur la page et remplace la flèche
+    const heart = document.createElement('span');
+    heart.className = 'heart';
+    heart.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24"><filter id="bumpy"><feTurbulence baseFrequency="0.6" numOctaves="2" result="noise"/><feDisplacementMap in="SourceGraphic" in2="noise" scale="6"/></filter><path fill="#e00000" filter="url(#bumpy)" d="M12 21C5 15.5 2 12 2 8c0-3 2.2-5 5-5 2 0 4 1.2 5 3 1-1.8 3-3 5-3 2.8 0 5 2 5 5 0 4-3 7.5-10 13z"/></svg>';
+    document.body.append(heart);
+    addEventListener('mousemove', (e) => {
+      heart.style.left = `${e.clientX}px`;
+      heart.style.top = `${e.clientY}px`;
+      heart.style.display = 'block';
+    });
+    document.documentElement.addEventListener('mouseleave', () => { heart.style.display = 'none' });
+    // Fenêtre console à droite, sur toute la hauteur : les noms de groupes sont tapés, une ligne par nom, avec une invite et un curseur clignotant
+    const term = document.getElementById('term');
+    const sorted = groups.slice().sort((a, b) => a.localeCompare(b)); // ordre alphabétique
+    const rows = () => Math.floor((term.clientHeight - 8) / 10); // lignes qui tiennent : 8 px de marge, 10 px par ligne
+    const lines = []; // lignes terminées ; la ligne en cours de frappe vient après
+    const cursor = document.createElement('span');
+    cursor.className = 'cursor';
+    cursor.textContent = '█';
+    const draw = (typed) => { term.textContent = [...lines, typed].join('\n'); term.append(cursor); };
+    if (matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+      let queue = [], name = '', typed = '';
+      const type = () => {
+        if (!name) {
+          if (!queue.length) queue = sorted.slice();
+          name = queue.shift();
+          typed = '';
+        }
+        typed += name[typed.length];
+        if (typed === name) {
+          lines.push(name);
+          while (lines.length > rows() - 1) lines.shift();
+          name = '';
+          typed = '';
+        }
+        draw(typed);
+      };
+      // molette vers le bas : la frappe accélère, puis la vitesse retombe
+      let speed = 0; // caractères en plus à chaque frappe
+      addEventListener('wheel', (e) => {
+        if (e.deltaY > 0) speed = Math.min(speed + (e.deltaMode ? e.deltaY * 16 : e.deltaY) / 50, 30);
+      }, {passive: true});
+      setInterval(() => {
+        for (let n = 1 + Math.floor(speed); n > 0; n--) type();
+        speed *= 0.95;
+      }, 45);
+      addEventListener('resize', () => { while (lines.length > rows() - 1) lines.shift(); draw(typed); });
+      // son de la distorsion : créé au premier clic, car le navigateur n'autorise le son qu'après une action de l'utilisateur
+      const sound = document.getElementById('sound');
+      sound.hidden = false;
+      let ctx = null, reverb = null, soundOn = false;
+      // réverbération : bruit qui s'éteint sur 2,5 s, passé dans un ConvolverNode (normalisé par défaut)
+      const makeReverb = () => {
+        const n = Math.floor(ctx.sampleRate * 2.5);
+        const ir = ctx.createBuffer(2, n, ctx.sampleRate);
+        for (let c = 0; c < 2; c++) {
+          const d = ir.getChannelData(c);
+          for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 3;
+        }
+        const conv = ctx.createConvolver();
+        conv.buffer = ir;
+        conv.connect(ctx.destination);
+        return conv;
+      };
+      const blip = () => {
+        const dur = 0.4;
+        const t = ctx.currentTime;
+        const shaper = ctx.createWaveShaper(); // saturation forte : harmoniques d'un ampli saturé
+        const curve = new Float32Array(1024);
+        for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(6 * (i / (curve.length - 1) * 2 - 1));
+        shaper.curve = curve;
+        const gain = ctx.createGain(); // niveau qui sautille au hasard : pas de glissando, un son instable
+        gain.gain.setValueAtTime(0, t);
+        for (let s = 0; s < dur; s += 0.02) gain.gain.setValueAtTime(0.05 + Math.random() * 0.1, t + s);
+        gain.gain.linearRampToValueAtTime(0, t + dur);
+        for (const f0 of [24.5, 26]) { // deux dents de scie désaccordées, la hauteur tremble toutes les 30 ms
+          const osc = ctx.createOscillator();
+          osc.type = 'sawtooth';
+          for (let s = 0; s < dur; s += 0.03) osc.frequency.setValueAtTime(f0 * (0.97 + Math.random() * 0.06), t + s);
+          osc.connect(shaper);
+          osc.start(t);
+          osc.stop(t + dur);
+        }
+        // crépitement : impulsions de bruit passées dans un passe-haut
+        const n = Math.floor(ctx.sampleRate * dur);
+        const buf = ctx.createBuffer(1, n, ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < n; i++) d[i] = Math.random() < 0.12 ? Math.random() * 2 - 1 : 0;
+        const crackle = ctx.createBufferSource();
+        crackle.buffer = buf;
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.value = 1000;
+        const crackleGain = ctx.createGain();
+        crackleGain.gain.value = 0.6;
+        const hpOut = ctx.createBiquadFilter(); // passe-haut à 1 kHz : ne garde que les aigus du buzz
+        hpOut.type = 'highpass';
+        hpOut.frequency.value = 1000;
+        const lp = ctx.createBiquadFilter(); // passe-bas : adoucit le buzz
+        lp.type = 'lowpass';
+        lp.frequency.value = 1500;
+        const send = ctx.createGain(); // part envoyée à la réverbération, le son sec reste
+        send.gain.value = 0.08;
+        shaper.connect(gain);
+        crackle.connect(hp).connect(crackleGain).connect(gain);
+        gain.connect(hpOut).connect(lp);
+        lp.connect(ctx.destination);
+        lp.connect(send).connect(reverb);
+        crackle.start(t);
+      };
+      sound.addEventListener('click', () => {
+        ctx ??= new AudioContext();
+        reverb ??= makeReverb();
+        soundOn = !soundOn;
+        sound.textContent = soundOn ? 'sound: on' : 'sound: off';
+      });
+      // distorsion au hasard, au plus une fois toutes les 10 s
+      const glitch = () => {
+        term.classList.add('glitch');
+        if (soundOn) blip();
+        term.addEventListener('animationend', () => term.classList.remove('glitch'), {once: true});
+        setTimeout(glitch, 10000 + Math.random() * 10000);
+      };
+      setTimeout(glitch, 10000 + Math.random() * 10000);
+    } else {
+      sorted.slice(-(rows() - 1)).forEach((g) => lines.push(g));
+      draw('');
+    }
+  </script>
   </body>
   <!-- Fin du corps -->
    
@@ -48,21 +376,22 @@
         color: rgba(255, 255, 255, 0.54);
         background-color: #14051b;
         padding: 0.3em 0;
-        margin: 0.1em 0;
+        margin: 0.1em 0.5em;
         font-size: 0.7em;
         line-height: 1.1em;
       }
+      footer {display: flex; flex-wrap: wrap; justify-content: center; padding-right: var(--term-pad, 0)}
       footer a {
         color: #fff;
         text-decoration: underline;
       }
     </style>
-    <p>© 2025 FRequency</p>
+    <p>© 2026 FRequency</p>
     <p>Cette page est un projet de FRequency, un groupe de la démoscène. FRequency n'est affilié à aucune organisation.</p>
     <p>Les images sur cette page appartiennent à leurs auteurs dont vous pourrez trouver plus d'information sur <a href="https://demozoo.org/">DEMOZOO</a>.</p>
     <p>Pour plus d'informations, contacter le propriétaire de ce site : <a href="mailto:ulrick@frequency.fr">ulrick@frequency.fr</a></p>
     <p>Politique de confidentialité : ce site n'utilise pas de cookies, ne collecte ni ne traite aucune donnée personnelle des visiteurs.</p>
     <p>Conformément au RGPD, vous pouvez exercer vos droits d'accès, de rectification ou de suppression de vos données en contactant l'adresse ci-dessus.</p>
-    <p>Dernière mise à jour : 19-07-2025.</p>
+    <p>Dernière mise à jour : 29-11-2026.</p>
   </footer>
  </html>
