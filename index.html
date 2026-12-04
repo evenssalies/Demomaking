@@ -93,8 +93,13 @@
     import { groups } from './groups.js';
     // Séquence de 60 s, trois phases de 20 s : les étoiles tournent dans un sens, puis dans l'autre ; le logo du milieu (phases 1 et 3) et celui du bas (phases 2 et 3) s'animent
     const sequence = [{spin: 1, mid: true, bottom: false}, {spin: -1, mid: false, bottom: true}, {spin: 1, mid: true, bottom: true}];
-    const sequenceStart = performance.now();
-    const current = () => sequence[Math.floor((performance.now() - sequenceStart) / 20000) % sequence.length];
+    // Horloge de la démo : 0 au chargement de la page. Elle suit performance.now() tant que la musique n'a pas démarré, puis l'horloge audio, qui ne dérive pas ; au passage de l'une à l'autre, la position ne saute pas
+    const perfStart = performance.now();
+    let audio = null; // {ctx, at, offset} : la musique a démarré à la seconde offset de la démo, à l'instant at de l'horloge audio
+    const demoTime = () => audio
+      ? audio.offset + Math.max(0, audio.ctx.currentTime - (audio.ctx.outputLatency ?? 0) - audio.at) // position entendue : le retard de sortie du son est retiré (Chrome seulement, ailleurs 0)
+      : (performance.now() - perfStart) / 1000;
+    const current = () => sequence[Math.floor(demoTime() / 20) % sequence.length];
     const level = {spin: 1, mid: 0, bottom: 0}; // niveaux adoucis : ils glissent d'une phase à l'autre au lieu de basculer
     // Mise à l'échelle : le contenu entier tient dans la hauteur de la fenêtre, sans barre de défilement
     const fit = () => {
@@ -352,11 +357,30 @@
         lp.connect(send).connect(reverb);
         crackle.start(t);
       };
+      // musique data/2009_Toto_Mix.mp3 : elle démarre à la position de la démo au moment où elle est prête, et continue en silence quand le son est coupé, pour que l'horloge ne s'arrête pas
+      let musicGain = null;
+      const startMusic = async () => {
+        const buffer = await ctx.decodeAudioData(await (await fetch('data/2009_Toto_Mix.mp3')).arrayBuffer());
+        const offset = demoTime();
+        musicGain = ctx.createGain();
+        musicGain.gain.value = soundOn ? 1 : 0;
+        musicGain.connect(ctx.destination);
+        const src = ctx.createBufferSource();
+        src.buffer = buffer;
+        src.connect(musicGain);
+        const at = ctx.currentTime;
+        src.start(at, offset);
+        audio = {ctx, at, offset};
+      };
       sound.addEventListener('click', () => {
-        ctx ??= new AudioContext();
-        reverb ??= makeReverb();
+        if (!ctx) {
+          ctx = new AudioContext();
+          reverb = makeReverb();
+          startMusic().catch((e) => console.error('musique :', e));
+        }
         soundOn = !soundOn;
         sound.textContent = soundOn ? 'sound: on' : 'sound: off';
+        musicGain?.gain.setTargetAtTime(soundOn ? 1 : 0, ctx.currentTime, 0.02); // fondu, sans clic
       });
       // distorsion au hasard, au plus une fois toutes les 10 s
       const glitch = () => {
