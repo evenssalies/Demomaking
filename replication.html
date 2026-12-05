@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<!-- html 5 -->
+
+<html lang="en">
+
+  <head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title> replication (FRq) </title>
+    <style type = "text/css" >
+      body {padding: 0; margin: 0; background-color: rgb(0, 0, 0)}
+      #replication {position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none}
+    </style>
+  </head>
+
+  <body>
+    <canvas id="replication"></canvas>
+    <script>
+      // Copies of replicationcolor.xlsm: from one cell (value 1), each copy step adds a block on one side of the block,
+      // in turn right, down, left, up, the block doubling each time. Each new cell is the cell it mirrors across that
+      // edge, plus 1. After 10 steps the block is 32 x 32 cells: the sheet's B9:AG40.
+      const dirs = ['right', 'down', 'left', 'up'];
+      const steps = 10;
+      const stepMs = 1000; // time between two copy steps
+      // Colours of the sheet, by value: 1 is the leftmost, the colours move right as the values grow
+      const palette = ['#7030A0', '#002060', '#0070C0', '#00B0F0', '#00B050', '#92D050', '#FFFF00', '#FFC000', '#FF0000', '#C00000', '#640000'];
+
+      // The grid, in cells: the seed (value 1, L19 of the sheet) is (0, 0); each cell knows the copy step that wrote it (0 for the seed)
+      const grid = new Map([['0,0', {x: 0, y: 0, v: 1, step: 0}]]);
+      const box = {x0: 0, x1: 0, y0: 0, y1: 0};
+      const copy = (dir, k) => {
+        const {x0, x1, y0, y1} = box;
+        const w = x1 - x0 + 1, h = y1 - y0 + 1;
+        const horizontal = dir === 'right' || dir === 'left';
+        for (let i = 1; i <= (horizontal ? w : h); i++) {
+          for (let a = horizontal ? y0 : x0; a <= (horizontal ? y1 : x1); a++) {
+            // the new cell at distance i beyond the edge mirrors the cell at distance i inside it
+            const x = dir === 'right' ? x1 + i : dir === 'left' ? x0 - i : a;
+            const y = dir === 'down' ? y1 + i : dir === 'up' ? y0 - i : a;
+            const mx = dir === 'right' ? 2 * x1 + 1 - x : dir === 'left' ? 2 * x0 - 1 - x : x;
+            const my = dir === 'down' ? 2 * y1 + 1 - y : dir === 'up' ? 2 * y0 - 1 - y : y;
+            grid.set(`${x},${y}`, {x, y, v: grid.get(`${mx},${my}`).v + 1, step: k});
+          }
+        }
+        if (dir === 'right') box.x1 += w;
+        else if (dir === 'left') box.x0 -= w;
+        else if (dir === 'down') box.y1 += h;
+        else box.y0 -= h;
+      };
+      for (let k = 1; k <= steps; k++) copy(dirs[(k - 1) % dirs.length], k);
+
+      // The grid is centred on the screen, as large as the window allows (the block of the last step fits its smaller side)
+      const canvas = document.getElementById('replication');
+      const ctx = canvas.getContext('2d');
+      let shown = matchMedia('(prefers-reduced-motion: no-preference)').matches ? 0 : steps; // steps written so far
+      let cell = 1;
+      const size = () => {
+        canvas.width = document.documentElement.clientWidth;
+        canvas.height = document.documentElement.clientHeight;
+        cell = Math.max(1, Math.floor(Math.min(canvas.width / (box.x1 - box.x0 + 1), canvas.height / (box.y1 - box.y0 + 1))));
+      };
+      const cellLeft = (x) => Math.round(canvas.width / 2 + (x - (box.x0 + box.x1 + 1) / 2) * cell);
+      const cellTop = (y) => Math.round(canvas.height / 2 + (y - (box.y0 + box.y1 + 1) / 2) * cell);
+      const draw = () => {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        for (const c of grid.values()) {
+          if (c.step > shown) continue;
+          ctx.fillStyle = palette[Math.min(c.v, palette.length) - 1];
+          ctx.fillRect(cellLeft(c.x), cellTop(c.y), cell - 1, cell - 1); // 1 px of black between cells, as in the sheet
+        }
+      };
+      const resize = () => { size(); draw(); };
+      resize();
+      addEventListener('resize', resize);
+      if (shown < steps) {
+        const timer = setInterval(() => {
+          shown += 1;
+          draw();
+          if (shown === steps) clearInterval(timer);
+        }, stepMs);
+      }
+    </script>
+  </body>
+
+</html>
