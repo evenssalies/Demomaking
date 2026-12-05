@@ -100,6 +100,9 @@
       ? audio.offset + Math.max(0, audio.ctx.currentTime - (audio.ctx.outputLatency ?? 0) - audio.at) // position entendue : le retard de sortie du son est retiré (Chrome seulement, ailleurs 0)
       : (performance.now() - perfStart) / 1000;
     const current = () => sequence[Math.floor(demoTime() / 20) % sequence.length];
+    // Déclencheurs : at(t, fn) lance fn une fois, quand la démo atteint la seconde t (à l'image près)
+    const cues = [];
+    const at = (t, fn) => { cues.push({t, fn}); cues.sort((a, b) => a.t - b.t); };
     const level = {spin: 1, mid: 0, bottom: 0}; // niveaux adoucis : ils glissent d'une phase à l'autre au lieu de basculer
     // Mise à l'échelle : le contenu entier tient dans la hauteur de la fenêtre, sans barre de défilement
     const fit = () => {
@@ -121,6 +124,7 @@
     addEventListener('load', fit); // les images changent la hauteur : on refait le calcul une fois chargées
     if (matchMedia('(prefers-reduced-motion: no-preference)').matches) {
       const tick = () => {
+        while (cues.length && cues[0].t <= demoTime()) cues.shift().fn();
         const ph = current();
         level.spin += (ph.spin - level.spin) * 0.012;
         level.mid += ((ph.mid ? 1 : 0) - level.mid) * 0.012;
@@ -382,14 +386,19 @@
         sound.textContent = soundOn ? 'sound: on' : 'sound: off';
         musicGain?.gain.setTargetAtTime(soundOn ? 1 : 0, ctx.currentTime, 0.02); // fondu, sans clic
       });
-      // distorsion au hasard, au plus une fois toutes les 10 s
-      const glitch = () => {
+      // distorsion : le terminal se déforme et, si le son est activé, le son saute
+      const distort = () => {
         term.classList.add('glitch');
         if (soundOn) blip();
         term.addEventListener('animationend', () => term.classList.remove('glitch'), {once: true});
+      };
+      // distorsion au hasard, au plus une fois toutes les 10 s
+      const glitch = () => {
+        distort();
         setTimeout(glitch, 10000 + Math.random() * 10000);
       };
       setTimeout(glitch, 10000 + Math.random() * 10000);
+      at(40, distort); // une fois, à 40 s de la démo
     } else {
       sorted.slice(-(rows() - 1)).forEach((g) => lines.push(g));
       draw('');
