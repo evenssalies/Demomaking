@@ -30,6 +30,7 @@
       #stars {position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none}
       #sound {position: relative; left: 399px; box-sizing: content-box; width: 10ch; text-align: left; font: 10px monospace; color: #33ff33; background: #000; border: 0; padding: 2px 4px}
       .term {position: fixed; top: 0; bottom: 0; right: 0; z-index: 1; width: 26ch; margin: 0; padding: 4px 0 4px 4px; font: 8px/10px monospace; text-align: right; color: #33ff33; text-shadow: 0 0 3px #33ff33; background: rgba(0, 0, 0, 0.85); overflow: hidden; pointer-events: none}
+      #clock {position: fixed; top: 0; left: 0; z-index: 1; padding: 4px; font: 10px/1 monospace; color: #33ff33; text-shadow: 0 0 3px #33ff33; background: rgba(0, 0, 0, 0.85); pointer-events: none}
       .eye {position: absolute; top: 121px; width: 10px; height: 10px; border-radius: 50%; mix-blend-mode: color; pointer-events: none}
       .eye.l {left: 174px}
       .eye.r {left: 214px}
@@ -91,6 +92,7 @@
   </p>
   <canvas id="stars"></canvas>
   <pre id="term" class="term"></pre>
+  <div id="clock">00:00.0</div>
   <script type="module">
     import { groups } from './groups.js';
     // Séquence de 60 s, trois phases de 20 s : les étoiles tournent dans un sens, puis dans l'autre ; le logo du milieu (phases 1 et 3) et celui du bas (phases 2 et 3) s'animent
@@ -124,6 +126,15 @@
     fit();
     addEventListener('resize', fit);
     addEventListener('load', fit); // les images changent la hauteur : on refait le calcul une fois chargées
+    // Horloge en haut à gauche : la position de la démo (demoTime), au dixième de seconde, pour caler les événements sur la musique
+    const clock = document.getElementById('clock');
+    const pad = (n) => String(n).padStart(2, '0');
+    const showClock = () => {
+      const tenths = Math.floor(demoTime() * 10);
+      clock.textContent = `${pad(Math.floor(tenths / 600))}:${pad(Math.floor(tenths / 10) % 60)}.${tenths % 10}`;
+      requestAnimationFrame(showClock);
+    };
+    showClock();
     if (matchMedia('(prefers-reduced-motion: no-preference)').matches) {
       const tick = () => {
         while (cues.length && cues[0].t <= demoTime()) cues.shift().fn();
