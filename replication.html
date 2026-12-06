@@ -8,76 +8,304 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
     <title> replication (FRq) </title>
     <style type = "text/css" >
-      body {padding: 0; margin: 0; background-color: rgb(0, 0, 0)}
-      #replication {position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none}
+      body {padding: 0; margin: 0; background-color: #07070b}
+      #stage {position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 512px; height: 512px; pointer-events: none}
+      #stage canvas {position: absolute; left: 0; top: 0; width: 512px; height: 512px}
+      #replication {filter: contrast(1.5)}
+      #glow {filter: blur(6px); opacity: 0.7; mix-blend-mode: screen}
+      #scan {position: fixed; inset: 0; pointer-events: none; background: repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.25) 0 1px, transparent 1px 2px), radial-gradient(ellipse at center, transparent 50%, rgba(0, 0, 0, 0.7) 100%)}
+      #legend {position: fixed; left: 50%; top: calc(50% + 300px); transform: translateX(-50%); width: 512px; margin: 0; font: 14px sans-serif; color: #ccc; display: flex; align-items: center; gap: 8px}
+      #legend .bar {flex: 1; height: 12px}
+      #scroller {position: fixed; left: 0; bottom: 0; width: 100%; height: 64px}
+      #excel, #steps {position: fixed; top: 20px; width: 220px; margin: 0; font: 12px sans-serif; color: #ccc; text-align: center}
+      #excel {left: 20px}
+      #steps {right: 20px; width: 320px}
+      #excel img, #steps img {display: block; width: 100%; border: 1px solid #333}
     </style>
   </head>
 
   <body>
-    <canvas id="replication"></canvas>
+    <div id="stage">
+      <canvas id="glow" width="512" height="512"></canvas>
+      <canvas id="replication"></canvas>
+    </div>
+    <div id="legend"><span>1</span><div class="bar"></div><span id="max"></span></div>
+    <figure id="excel">
+      <a href="data/replicationcolor-excel.png"><img src="data/replicationcolor-excel.png" alt="The replication colour block drawn in Excel (replicationcolor.xlsm)"/></a>
+      <figcaption>First developed in Excel: replicationcolor.xlsm<br/>10 steps</figcaption>
+    </figure>
+    <figure id="steps">
+      <img src="data/replicationcolor-steps1-6.png" alt="The first 6 steps of the replication block, in Excel (replicationcolor.xlsm, J17:Q24)"/>
+      <figcaption>The first six steps</figcaption>
+    </figure>
+    <canvas id="scroller"></canvas>
+    <div id="scan"></div>
     <script>
-      // Copies of replicationcolor.xlsm: from one cell (value 1), each copy step adds a block on one side of the block,
-      // in turn right, down, left, up, the block doubling each time. Each new cell is the cell it mirrors across that
-      // edge, plus 1. After 10 steps the block is 32 x 32 cells: the sheet's B9:AG40.
+      // Copies of replicationcolor.xlsm, extended: from one cell (value 1), each copy step adds a block on one side of the
+      // block, in turn right, down, left, up, the block doubling each time. Each new cell is the cell it mirrors across that
+      // edge, plus 1. The first 10 steps are the sheet's B9:AG40 (a 32 x 32 block).
       const dirs = ['right', 'down', 'left', 'up'];
-      const steps = 10;
-      const stepMs = 1000; // time between two copy steps
-      // Colours of the sheet, by value: 1 is the leftmost, the colours move right as the values grow
-      const palette = ['#7030A0', '#002060', '#0070C0', '#00B0F0', '#00B050', '#92D050', '#FFFF00', '#FFC000', '#FF0000', '#C00000', '#640000'];
-
-      // The grid, in cells: the seed (value 1, L19 of the sheet) is (0, 0); each cell knows the copy step that wrote it (0 for the seed)
-      const grid = new Map([['0,0', {x: 0, y: 0, v: 1, step: 0}]]);
-      const box = {x0: 0, x1: 0, y0: 0, y1: 0};
-      const copy = (dir, k) => {
-        const {x0, x1, y0, y1} = box;
-        const w = x1 - x0 + 1, h = y1 - y0 + 1;
-        const horizontal = dir === 'right' || dir === 'left';
-        for (let i = 1; i <= (horizontal ? w : h); i++) {
-          for (let a = horizontal ? y0 : x0; a <= (horizontal ? y1 : x1); a++) {
-            // the new cell at distance i beyond the edge mirrors the cell at distance i inside it
-            const x = dir === 'right' ? x1 + i : dir === 'left' ? x0 - i : a;
-            const y = dir === 'down' ? y1 + i : dir === 'up' ? y0 - i : a;
-            const mx = dir === 'right' ? 2 * x1 + 1 - x : dir === 'left' ? 2 * x0 - 1 - x : x;
-            const my = dir === 'down' ? 2 * y1 + 1 - y : dir === 'up' ? 2 * y0 - 1 - y : y;
-            grid.set(`${x},${y}`, {x, y, v: grid.get(`${mx},${my}`).v + 1, step: k});
-          }
-        }
-        if (dir === 'right') box.x1 += w;
-        else if (dir === 'left') box.x0 -= w;
-        else if (dir === 'down') box.y1 += h;
-        else box.y0 -= h;
+      const steps = 14;
+      const stepMs = 1500; // each step takes this long to build, so all of them show
+      const startPx = 16; // pixels per cell of the first cell, at the start of the build (the seed, at 256,256)
+      const peakStep = 10; // the camera zooms in until this step, then zooms out
+      const zoomPx = 32; // pixels per cell at the peak of the zoom in, at peakStep
+      const tourZoomMs = 20000; // the camera tour, after the last step: one zoom in and out
+      const tourPanMs = 40000; // one trip left and right across the block
+      const tourMinPx = 12; // the tour's zoom range, in pixels per cell: from tourMinPx to tourMaxPx and back
+      const tourMaxPx = 64;
+      const cycleMs = 125; // during the tour, the colours move on by one value every cycleMs
+      const numberPx = 12; // cells this size or more get their value written in them, as in the sheet. The view never goes below it
+      const flashMs = 250; // the newest block lights up when it is written, and the flash fades in this time
+      const kickScale = 0.015; // the stage swells by this fraction at the flash
+      const glitchMs = 400; // at the tour start the picture tears, and the tear dies away in this time
+      const scrollSpeed = 0.12; // px per ms: the scroller moves to the left
+      const scrollText = 'Hey, this is the replication scene: mirror the block, add one, repeat 14 times. Numbers from 1 to 15 are associated with colors of the rainbow. Then Cycle the colors.  Idea developed in 2022 with Excel, that a simple geometric rule could produce a nice colored structure.  ';
+      // Rainbow from 1 (dark red) to the highest value, steps + 1 (dark violet): the fill colours of the sheet in reverse
+      // order (the sheet has 1 purple, 11 dark red), with the colour of a value interpolated between the two nearest.
+      // Values above the highest take dark violet.
+      const hexStops = ['#640000', '#C00000', '#FF0000', '#FFC000', '#FFFF00', '#92D050', '#00B050', '#00B0F0', '#0070C0', '#002060', '#7030A0'];
+      const stops = hexStops.map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)));
+      const maxValue = steps + 1; // the highest value, reached at the last step
+      const colour = (v) => {
+        const pos = Math.min(Math.max(v - 1, 0), maxValue - 1) / (maxValue - 1) * (stops.length - 1);
+        const i = Math.min(Math.floor(pos), stops.length - 2), f = pos - i;
+        const [a, b] = [stops[i], stops[i + 1]];
+        return a.map((c, k) => Math.round(c + (b[k] - c) * f));
       };
-      for (let k = 1; k <= steps; k++) copy(dirs[(k - 1) % dirs.length], k);
+      const colours = []; // by value, so that a frame does not compute colours cell by cell
+      for (let v = 1; v <= maxValue; v++) colours[v] = colour(v);
+      // During the tour, value v is drawn at palette position (v - 1 + shift) mod maxValue, blended between the two entries
+      // either side. The palette wraps: after the last entry comes the first, so the cycle is a loop.
+      const cycled = (v, shift) => {
+        const p = (v - 1 + shift) % maxValue, i = Math.floor(p), f = p - i;
+        const a = colours[i + 1], b = colours[(i + 1) % maxValue + 1];
+        return a.map((c, k) => Math.round(c + (b[k] - c) * f));
+      };
 
-      // The grid is centred on the screen, as large as the window allows (the block of the last step fits its smaller side)
+      // When each step is written, in ms from the start of the build.
+      const stepAt = [0];
+      for (let k = 1; k <= steps; k++) stepAt.push(stepAt[k - 1] + stepMs);
+
+      // The block after each step, in cells (boxes[0] is the seed, at (0, 0)), and the cells each step adds (added[k]).
+      // The cells are not stored: the block doubles every two steps (after 14 steps it is 128 x 128 cells).
+      const boxes = [{x0: 0, x1: 0, y0: 0, y1: 0}];
+      const added = [null];
+      for (let k = 1; k <= steps; k++) {
+        const {x0, x1, y0, y1} = boxes[k - 1];
+        const w = x1 - x0 + 1, h = y1 - y0 + 1;
+        const dir = dirs[(k - 1) % dirs.length];
+        const a = dir === 'right' ? {x0: x1 + 1, x1: x1 + w, y0, y1}
+          : dir === 'left' ? {x0: x0 - w, x1: x0 - 1, y0, y1}
+          : dir === 'down' ? {x0, x1, y0: y1 + 1, y1: y1 + h}
+          : {x0, x1, y0: y0 - h, y1: y0 - 1};
+        added.push(a);
+        boxes.push({x0: Math.min(x0, a.x0), x1: Math.max(x1, a.x1), y0: Math.min(y0, a.y0), y1: Math.max(y1, a.y1)});
+      }
+
+      // Value of a cell of the last block: go back through the steps. A cell outside the block before step k was written
+      // by step k: it takes the value of the cell it mirrors across that step's edge, plus 1. The walk reads typed arrays,
+      // because the draw makes it for every cell of a frame.
+      const before = new Float64Array(4 * steps); // the block before each step: x0, x1, y0, y1
+      const stepDir = new Uint8Array(steps); // 0 right, 1 down, 2 left, 3 up, as in dirs
+      for (let k = 1; k <= steps; k++) {
+        const b = boxes[k - 1];
+        before.set([b.x0, b.x1, b.y0, b.y1], 4 * (k - 1));
+        stepDir[k - 1] = (k - 1) % dirs.length;
+      }
+      const valueAt = (x, y) => {
+        let v = 1;
+        for (let k = steps - 1; k >= 0; k--) {
+          const i = 4 * k;
+          if (x >= before[i] && x <= before[i + 1] && y >= before[i + 2] && y <= before[i + 3]) continue;
+          const d = stepDir[k];
+          if (d === 0) x = 2 * before[i + 1] + 1 - x;
+          else if (d === 2) x = 2 * before[i] - 1 - x;
+          else if (d === 1) y = 2 * before[i + 3] + 1 - y;
+          else y = 2 * before[i + 2] - 1 - y;
+          v += 1;
+        }
+        return v;
+      };
+
       const canvas = document.getElementById('replication');
       const ctx = canvas.getContext('2d');
-      let shown = matchMedia('(prefers-reduced-motion: no-preference)').matches ? 0 : steps; // steps written so far
-      let cell = 1;
-      const size = () => {
-        canvas.width = document.documentElement.clientWidth;
-        canvas.height = document.documentElement.clientHeight;
-        cell = Math.max(1, Math.floor(Math.min(canvas.width / (box.x1 - box.x0 + 1), canvas.height / (box.y1 - box.y0 + 1))));
+      const stage = document.getElementById('stage');
+      const gctx = document.getElementById('glow').getContext('2d');
+      document.getElementById('max').textContent = maxValue;
+      document.querySelector('#legend .bar').style.background = `linear-gradient(to right, ${hexStops.join(', ')})`;
+      const reduced = !matchMedia('(prefers-reduced-motion: no-preference)').matches;
+      let g = 0; // the build's progress: steps written, plus the fraction of the step in progress
+      let start = null; // time of the start of the build
+      let tourStart = null; // time of the end of the last step, when the tour starts
+      // The view. During the build the camera zooms in from startPx to zoomPx at peakStep, and back out over the
+      // later steps to that size (numberPx, or the whole block if it fits), so the values always show. The zoom in is slow at first and speeds up (quadratic in log scale). The seed's corner (0, 0) stays at the
+      // centre of the square (256, 256). During the tour the zoom goes between tourMinPx and
+      // tourMaxPx pixels per cell and back, the centre moves from the seed to the middle of the block and swings left and
+      // right across it, staying inside the block sideways.
+      const view = (W, H) => {
+        const b = boxes[Math.floor(g)];
+        const f = boxes[steps]; // the whole block
+        const fit = Math.max(numberPx, W / (f.x1 - f.x0 + 1), H / (f.y1 - f.y0 + 1)); // pixels per cell at the last step: the whole block if it fits, else numberPx
+        if (tourStart === null) {
+          const zIn = (Math.min(g, peakStep) / peakStep) ** 2, zOut = Math.max(g - peakStep, 0) / (steps - peakStep);
+          const c = startPx * Math.pow(zoomPx / startPx, zIn) * Math.pow(fit / zoomPx, zOut);
+          return {b, c, cx: 0, cy: 0};
+        }
+        const t = performance.now() - tourStart;
+        const zoom = (1 - Math.cos(2 * Math.PI * t / tourZoomMs)) / 2; // 0 at tourMinPx, 1 at tourMaxPx
+        const c = tourMinPx * Math.pow(tourMaxPx / tourMinPx, zoom);
+        const bw = b.x1 - b.x0 + 1, swing = Math.max(0, (bw - W / c) / 2); // as far as the view can go and stay inside the block
+        const lo = b.x0 + W / (2 * c), hi = b.x1 + 1 - W / (2 * c);
+        const cx = Math.min(Math.max((b.x0 + b.x1 + 1) / 2 * zoom + swing * Math.sin(2 * Math.PI * t / tourPanMs), lo), hi);
+        const cy = (b.y0 + b.y1 + 1) / 2 * zoom;
+        return {b, c, cx, cy};
       };
-      const cellLeft = (x) => Math.round(canvas.width / 2 + (x - (box.x0 + box.x1 + 1) / 2) * cell);
-      const cellTop = (y) => Math.round(canvas.height / 2 + (y - (box.y0 + box.y1 + 1) / 2) * cell);
       const draw = () => {
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        for (const c of grid.values()) {
-          if (c.step > shown) continue;
-          ctx.fillStyle = palette[Math.min(c.v, palette.length) - 1];
-          ctx.fillRect(cellLeft(c.x), cellTop(c.y), cell - 1, cell - 1); // 1 px of black between cells, as in the sheet
+        const W = canvas.width, H = canvas.height;
+        const now = performance.now();
+        const {b, c, cx, cy} = view(W, H);
+        // pixels are written into one image, then drawn once: a canvas call per cell is too slow for a smooth step
+        const img = ctx.createImageData(W, H);
+        const data = img.data;
+        const fill = (x0, y0, x1, y1, col) => { // pixels [x0, x1) x [y0, y1) take the colour col; the rest stay transparent
+          const [r, g, bl] = col;
+          for (let y = Math.max(y0, 0); y < Math.min(y1, H); y++) {
+            for (let x = Math.max(x0, 0); x < Math.min(x1, W); x++) {
+              const i = 4 * (y * W + x);
+              data[i] = r; data[i + 1] = g; data[i + 2] = bl; data[i + 3] = 255;
+            }
+          }
+        };
+        // only the cells the view shows
+        const x0 = Math.max(b.x0, Math.floor(cx - W / (2 * c)) - 1), x1 = Math.min(b.x1, Math.ceil(cx + W / (2 * c)) + 1);
+        const y0 = Math.max(b.y0, Math.floor(cy - H / (2 * c)) - 1), y1 = Math.min(b.y1, Math.ceil(cy + H / (2 * c)) + 1);
+        // during the tour the colours cycle: the shift grows by one every cycleMs, continuously, and each value takes its shifted colour
+        const shift = tourStart === null ? 0 : (performance.now() - tourStart) / cycleMs;
+        const shownColour = []; // by value, the colour drawn this frame
+        for (let v = 1; v <= maxValue; v++) shownColour[v] = tourStart === null ? colours[v] : cycled(v, shift);
+        // the number written in a cell is the value its colour now shows: the nearest palette value to the shifted one
+        const shownValue = (v) => (tourStart === null ? v : (Math.round(v - 1 + shift) % maxValue) + 1);
+        const labels = []; // [x, y, value] of the cells that get their value written
+        for (let y = y0; y <= y1; y++) {
+          for (let x = x0; x <= x1; x++) {
+            const l = Math.round(W / 2 + (x - cx) * c), r = Math.round(W / 2 + (x + 1 - cx) * c);
+            const t = Math.round(H / 2 + (y - cy) * c), d = Math.round(H / 2 + (y + 1 - cy) * c);
+            const v = valueAt(x, y);
+            fill(l, t, r - 1, d - 1, shownColour[v]); // 1 px gap between cells, which shows the background
+            if (c >= numberPx) labels.push([(l + r - 1) / 2, (t + d - 1) / 2, shownValue(v)]);
+          }
+        }
+        // at the tour start the picture tears: some bands of rows slide sideways, and the tear dies away
+        const tear = tourStart === null ? 0 : Math.max(0, 1 - (now - tourStart) / glitchMs);
+        for (let n = 0; n < 6 && tear > 0; n++) {
+          const y = Math.floor(Math.random() * H), h = 2 + Math.floor(Math.random() * 20);
+          const dx = Math.round((Math.random() * 2 - 1) * 40 * tear);
+          for (let r = y; r < Math.min(H, y + h); r++) {
+            const row = 4 * W * r;
+            if (dx > 0) data.copyWithin(row + 4 * dx, row, row + 4 * (W - dx));
+            else if (dx < 0) data.copyWithin(row, row - 4 * dx, row + 4 * W);
+          }
+        }
+        ctx.putImageData(img, 0, 0);
+
+        const px = (e) => Math.round(W / 2 + (e - cx) * c), py = (e) => Math.round(H / 2 + (e - cy) * c);
+        // each copy gets an outline when it is written: the sheet's medium border, 1 px, just outside the copy, so it
+        // never covers the copy's own cells (the seed has none). It shows where a later copy touches it. Light, not the
+        // sheet's black, which would vanish on the dark stage
+        const k = Math.floor(g);
+        const ow = 1; // the outline's width in px: whole pixels, so no grey anti-aliased edge
+        ctx.fillStyle = '#eee';
+        for (let j = 1; j <= k; j++) {
+          const o = boxes[j];
+          const left = px(o.x0), right = px(o.x1 + 1), top = py(o.y0), bottom = py(o.y1 + 1);
+          ctx.fillRect(left - ow, top - ow, right - left + 2 * ow, ow);
+          ctx.fillRect(left - ow, bottom, right - left + 2 * ow, ow);
+          ctx.fillRect(left - ow, top, ow, bottom - top);
+          ctx.fillRect(right, top, ow, bottom - top);
+        }
+
+        // the newest block is tinted during the build, and lights up when it is written; the flash fades and the stage swells
+        const landed = start === null || reduced ? Infinity : now - start - stepAt[k]; // ms since the newest block was written
+        const flash = Math.exp(-landed / flashMs);
+        stage.style.transform = `translate(-50%, -50%) scale(${1 + kickScale * flash})`;
+        const a = added[k];
+        if (a) {
+          const left = px(a.x0), right = px(a.x1 + 1), top = py(a.y0), bottom = py(a.y1 + 1);
+          if (g < steps) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+            ctx.fillRect(left, top, right - left, bottom - top);
+          }
+          if (flash > 0.01) {
+            ctx.fillStyle = `rgba(255, 255, 255, ${0.8 * flash})`;
+            ctx.fillRect(left, top, right - left, bottom - top);
+          }
+        }
+        // the mirror: a dashed line on the cell edge that the step mirrors across, drawn while the step runs
+        if (k >= 1 && g < steps) {
+          const B = boxes[k - 1], frac = g - k, fade = Math.min(frac * 4, 1, (1 - frac) * 4);
+          const d = (k - 1) % dirs.length, vertical = d % 2 === 0; // 0 right, 1 down, 2 left, 3 up
+          const edge = [B.x1 + 1, B.y1 + 1, B.x0, B.y0][d];
+          const [from, to] = vertical ? [py(B.y0), py(B.y1 + 1)] : [px(B.x0), px(B.x1 + 1)];
+          const at = (vertical ? px(edge) : py(edge)) + 0.5;
+          ctx.strokeStyle = `rgba(0, 176, 240, ${fade})`;
+          ctx.setLineDash([6, 4]);
+          ctx.lineDashOffset = -now / 40;
+          ctx.beginPath();
+          if (vertical) { ctx.moveTo(at, from); ctx.lineTo(at, to); } else { ctx.moveTo(from, at); ctx.lineTo(to, at); }
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        // the values: black and centred in each cell, as in the sheet, drawn over the tint and the outlines
+        ctx.fillStyle = '#000';
+        ctx.font = `${Math.round(c * 0.6)}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (const [lx, ly, v] of labels) ctx.fillText(String(v), lx, ly);
+        // the glow: a blurred copy of the picture, behind it
+        gctx.clearRect(0, 0, W, H);
+        gctx.drawImage(canvas, 0, 0);
+      };
+      canvas.width = canvas.height = 512; // the animation is a 512 x 512 square, in the middle of the page
+      // a frame: the build's progress and the picture; the tour starts when the last step is written
+      const frame = () => {
+        const now = performance.now();
+        if (start === null) start = now;
+        const t = now - start;
+        let k = 0;
+        while (k < steps && stepAt[k + 1] <= t) k++;
+        g = k < steps ? k + (t - stepAt[k]) / (stepAt[k + 1] - stepAt[k]) : steps;
+        if (g === steps && tourStart === null) tourStart = start + stepAt[steps];
+        draw();
+        drawScroller(t);
+        requestAnimationFrame(frame);
+      };
+      // the scroller: a sine line of the palette colours along the foot of the page, the colours turning as it goes
+      const scroller = document.getElementById('scroller');
+      const sctx = scroller.getContext('2d');
+      const sizeScroller = () => {
+        scroller.width = innerWidth; scroller.height = 64;
+        sctx.font = 'bold 28px monospace'; sctx.textBaseline = 'middle';
+      };
+      sizeScroller();
+      addEventListener('resize', sizeScroller);
+      const drawScroller = (t) => {
+        const W = scroller.width, H = scroller.height, cw = sctx.measureText('M').width, n = scrollText.length;
+        const shift = t * scrollSpeed; // px the text has moved to the left
+        sctx.clearRect(0, 0, W, H);
+        for (let j = Math.floor((shift - W) / cw); j <= Math.floor(shift / cw) + 1; j++) {
+          const i = ((j % n) + n) % n, x = W + j * cw - shift;
+          sctx.fillStyle = hexStops[(i + Math.floor(t / 250)) % hexStops.length];
+          sctx.fillText(scrollText[i], x, H / 2 + Math.sin(x * 0.03 + t * 0.006) * 14);
         }
       };
-      const resize = () => { size(); draw(); };
-      resize();
-      addEventListener('resize', resize);
-      if (shown < steps) {
-        const timer = setInterval(() => {
-          shown += 1;
-          draw();
-          if (shown === steps) clearInterval(timer);
-        }, stepMs);
+
+      if (reduced) {
+        g = steps; // the finished block at once, without the build or the tour
+        scroller.style.display = 'none';
+        draw();
+      } else {
+        frame();
       }
     </script>
   </body>
