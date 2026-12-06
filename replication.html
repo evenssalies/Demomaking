@@ -17,10 +17,11 @@
       #legend {position: fixed; left: 50%; top: calc(50% + 300px); transform: translateX(-50%); width: 512px; margin: 0; font: 14px sans-serif; color: #ccc; display: flex; align-items: center; gap: 8px}
       #legend .bar {flex: 1; height: 12px}
       #scroller {position: fixed; left: 0; bottom: 0; width: 100%; height: 64px}
-      #excel, #steps {position: fixed; top: 20px; width: 220px; margin: 0; font: 12px sans-serif; color: #ccc; text-align: center}
+      #excel, #steps {position: fixed; top: 20px; width: 320px; margin: 0; font: 12px sans-serif; color: #ccc; text-align: center}
       #excel {left: 20px}
-      #steps {right: 20px; width: 320px}
-      #excel img, #steps img {display: block; width: 100%; border: 1px solid #333}
+      #steps {right: 20px}
+      #excel img, #steps img {display: block; width: 100%}
+      #excel figcaption, #steps figcaption {margin-top: 10px}
     </style>
   </head>
 
@@ -31,12 +32,12 @@
     </div>
     <div id="legend"><span>1</span><div class="bar"></div><span id="max"></span></div>
     <figure id="excel">
-      <a href="data/replicationcolor-excel.png"><img src="data/replicationcolor-excel.png" alt="The replication colour block drawn in Excel (replicationcolor.xlsm)"/></a>
-      <figcaption>First developed in Excel: replicationcolor.xlsm<br/>10 steps</figcaption>
+      <a href="data/replication-anim-full.png"><img src="data/replication-anim-full.png" alt="The replication colour block at step 10, from the animation"/></a>
+      <figcaption>Ten steps</figcaption>
     </figure>
     <figure id="steps">
-      <img src="data/replicationcolor-steps1-6.png" alt="The first 6 steps of the replication block, in Excel (replicationcolor.xlsm, J17:Q24)"/>
-      <figcaption>The first six steps</figcaption>
+      <img src="data/replication-anim-steps1-6.png" alt="The first 6 steps of the replication block, from the animation"/>
+      <figcaption>Six steps</figcaption>
     </figure>
     <canvas id="scroller"></canvas>
     <div id="scan"></div>
@@ -48,8 +49,7 @@
       const steps = 14;
       const stepMs = 1500; // each step takes this long to build, so all of them show
       const startPx = 16; // pixels per cell of the first cell, at the start of the build (the seed, at 256,256)
-      const peakStep = 10; // the camera zooms in until this step, then zooms out
-      const zoomPx = 32; // pixels per cell at the peak of the zoom in, at peakStep
+      const zoomOutStep = 10; // the camera holds the first cell's size until this step, then zooms out
       const tourZoomMs = 20000; // the camera tour, after the last step: one zoom in and out
       const tourPanMs = 40000; // one trip left and right across the block
       const tourMinPx = 12; // the tour's zoom range, in pixels per cell: from tourMinPx to tourMaxPx and back
@@ -138,8 +138,8 @@
       let g = 0; // the build's progress: steps written, plus the fraction of the step in progress
       let start = null; // time of the start of the build
       let tourStart = null; // time of the end of the last step, when the tour starts
-      // The view. During the build the camera zooms in from startPx to zoomPx at peakStep, and back out over the
-      // later steps to that size (numberPx, or the whole block if it fits), so the values always show. The zoom in is slow at first and speeds up (quadratic in log scale). The seed's corner (0, 0) stays at the
+      // The view. During the build the camera holds startPx until zoomOutStep, then zooms out over the later steps to the
+      // size that shows the whole block (numberPx at least, so the values always show). The seed's corner (0, 0) stays at the
       // centre of the square (256, 256). During the tour the zoom goes between tourMinPx and
       // tourMaxPx pixels per cell and back, the centre moves from the seed to the middle of the block and swings left and
       // right across it, staying inside the block sideways.
@@ -148,8 +148,8 @@
         const f = boxes[steps]; // the whole block
         const fit = Math.max(numberPx, W / (f.x1 - f.x0 + 1), H / (f.y1 - f.y0 + 1)); // pixels per cell at the last step: the whole block if it fits, else numberPx
         if (tourStart === null) {
-          const zIn = (Math.min(g, peakStep) / peakStep) ** 2, zOut = Math.max(g - peakStep, 0) / (steps - peakStep);
-          const c = startPx * Math.pow(zoomPx / startPx, zIn) * Math.pow(fit / zoomPx, zOut);
+          const zOut = Math.max(g - zoomOutStep, 0) / (steps - zoomOutStep);
+          const c = startPx * Math.pow(fit / startPx, zOut);
           return {b, c, cx: 0, cy: 0};
         }
         const t = performance.now() - tourStart;
