@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<!-- html 5 -->
+
+<html lang="en">
+
+  <head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title> replication (FRq) </title>
+    <style type = "text/css" >
+      body {padding: 0; margin: 0; background-color: #07070b}
+      #stage {position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 512px; height: 512px; pointer-events: none}
+      #stage canvas {position: absolute; left: 0; top: 0; width: 100%; height: 100%}
+      #replication {filter: contrast(1.5)}
+      #glow {filter: blur(6px); opacity: 0.7; mix-blend-mode: screen}
+      #scan {position: fixed; inset: 0; pointer-events: none; background: repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.25) 0 1px, transparent 1px 2px), radial-gradient(ellipse at center, transparent 50%, rgba(0, 0, 0, 0.7) 100%)}
+      #legend {position: fixed; left: 50%; top: calc(50% + 300px); transform: translateX(-50%); width: 512px; margin: 0; font: 14px sans-serif; color: #ccc; display: flex; align-items: center; gap: 8px}
+      #legend .bar {flex: 1; height: 12px}
+      @keyframes reveal {from {clip-path: inset(0 100% 0 0)} to {clip-path: inset(0 0 0 0)}}
+      #scroller {position: fixed; left: 0; bottom: 0; width: 100%; height: 160px}
+      #excel, #steps {position: fixed; top: 20px; width: 320px; margin: 0; font: 12px sans-serif; color: #ccc; text-align: center; visibility: hidden}
+      #excel {left: 20px}
+      #steps {right: 20px}
+      #excel img, #steps img {display: block; width: 100%}
+      #excel figcaption, #steps figcaption {margin-top: 10px}
+      #card {position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #07070b; color: #ccc; font: 14px monospace; text-align: center; cursor: pointer}
+      #card h1 {margin: 0; font: bold 28px monospace; color: #33ff33}
+    </style>
+  </head>
+
+  <body>
+    <div id="stage">
+      <canvas id="glow" width="512" height="512"></canvas>
+      <canvas id="replication"></canvas>
+    </div>
+    <div id="legend"><span>1</span><div class="bar"></div><span id="max"></span></div>
+    <div id="card">
+      <h1>replication (FRq)</h1>
+      <p>click, tap or press a key to start with sound</p>
+      <p>press M to start muted, and M again to toggle sound</p>
+      <p id="served" hidden>opened from a file, the growth's high-pass filter is not heard: serve the folder (for example python -m http.server) and open it from localhost</p>
+    </div>
+    <figure id="excel">
+      <a href="data/replication-anim-full.png"><img src="data/replication-anim-full.png" alt="The replication colour block at step 10, from the animation"/></a>
+      <figcaption>10 steps</figcaption>
+    </figure>
+    <figure id="steps">
+      <img src="data/replication-anim-steps1-6.png" alt="The first 6 steps of the replication block, from the animation"/>
+      <figcaption>Six steps</figcaption>
+    </figure>
+    <canvas id="scroller"></canvas>
+    <div id="scan"></div>
+    <script>
+      // Copies of replicationcolor.xlsm, extended: from one cell (value 1), each copy step adds a block on one side of the
+      // block, in turn right, down, left, up, the block doubling each time. Each new cell is the cell it mirrors across that
+      // edge, plus 1. The first 10 steps are the sheet's B9:AG40 (a 32 x 32 block).
+      const dirs = ['right', 'down', 'left', 'up'];
+      const steps = 14;
+      const beatS = 0.93754, beatOffsetS = 0.0633; // the track's bass drum (its 100 Hz peak) falls on every beat: the period and the first beat, in seconds
+      const kickEvery = 2; // each step is written on every second bass drum hit
+      const startPx = 16; // pixels per cell of the first cell, at the start of the build (the seed, at 256,256)
+      const zoomOutStep = 10; // the camera holds the first cell's size until this step, then zooms out
+      const tourZoomMs = 20000; // the camera tour, after the last step: one zoom in and out
+      const tourPanMs = 40000; // one trip left and right across the block
+      const tourMinPx = 12; // the tour's zoom never goes below this many pixels per cell
+      const tourMaxPx = 64;
+      const cycleMs = 125; // during the tour, the colours move on by one value every cycleMs at the fixed pace; the sound above 13 kHz speeds it up or slows it (cycleRate)
+      const numberPx = 12; // cells this size or more get their value written in them, as in the sheet. The view never goes below it
+      const flashMs = 250; // the newest block lights up when it is written, and the flash fades in this time
+      const kickScale = 0.015; // the stage swells by this fraction at the flash
+      const glitchMs = 400; // at the tour start the picture tears, and the tear dies away in this time
+      const endHoldMs = 5000; // when the music ends, the colours hold this long, then fade out
+      const fadeOutMs = 3000; // the fade out takes this long
+      const scrollSpeed = 0.12; // px per ms: the scroller moves to the left
+      const scrollText = '                                                Hey, this is the replication scene: mirror the block, add one, repeat! After six steps. After 10 steps. Numbers from 1 to 15 are associated with colors of the rainbow. Then Cycle the colors. I created a first template in 2022 with Excel, that a simple geometric rule could produce a nice colored structure.'; // 48 spaces of lead-in: the first letter enters at the right edge when the band reaches 15 (see leadShiftPx)
+      // Rainbow from 1 (dark red) to the highest value, steps + 1 (dark violet): the fill colours of the sheet in reverse
+      // order (the sheet has 1 purple, 11 dark red), with the colour of a value interpolated between the two nearest.
+      // Values above the highest take dark violet.
+      const hexStops = ['#640000', '#C00000', '#FF0000', '#FFC000', '#FFFF00', '#92D050', '#00B050', '#00B0F0', '#0070C0', '#002060', '#7030A0'];
+      const stops = hexStops.map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)));
+      const maxValue = steps + 1; // the highest value, reached at the last step
+      const colour = (v) => {
+        const pos = Math.min(Math.max(v - 1, 0), maxValue - 1) / (maxValue - 1) * (stops.length - 1);
+        const i = Math.min(Math.floor(pos), stops.length - 2), f = pos - i;
+        const [a, b] = [stops[i], stops[i + 1]];
+        return a.map((c, k) => Math.round(c + (b[k] - c) * f));
+      };
+      const colours = []; // by value, so that a frame does not compute colours cell by cell
+      for (let v = 1; v <= maxValue; v++) colours[v] = colour(v);
+      // During the tour, value v is drawn at palette position (v - 1 + shift) mod maxValue, blended between the two entries
+      // either side. The palette wraps: after the last entry comes the first, so the cycle is a loop.
+      const cycled = (v, shift) => {
+        const p = (v - 1 + shift) % maxValue, i = Math.floor(p), f = p - i;
+        const a = colours[i + 1], b = colours[(i + 1) % maxValue + 1];
+        return a.map((c, k) => Math.round(c + (b[k] - c) * f));
+      };
+
+      // When each step is written, in ms from the start of the build. The build starts when the scroll freezes, at songStart (s,
+      // the music's position): the first step is written at the first bass drum hit from then on, and each later step every
+      // second hit after that. If the music is not playing, its position stays put and the steps still come at a steady pace.
+      let stepAt = [0];
+      const stepsOnKicks = (songStart) => {
+        const first = Math.ceil((songStart - beatOffsetS) / beatS);
+        stepAt = [0];
+        for (let k = 1; k <= steps; k++) stepAt.push((beatOffsetS + (first + kickEvery * (k - 1)) * beatS - songStart) * 1000);
+      };
+
+      // The block after each step, in cells (boxes[0] is the seed, at (0, 0)), and the cells each step adds (added[k]).
+      // The cells are not stored: the block doubles every two steps (after 14 steps it is 128 x 128 cells).
+      const boxes = [{x0: 0, x1: 0, y0: 0, y1: 0}];
+      const added = [null];
+      for (let k = 1; k <= steps; k++) {
+        const {x0, x1, y0, y1} = boxes[k - 1];
+        const w = x1 - x0 + 1, h = y1 - y0 + 1;
+        const dir = dirs[(k - 1) % dirs.length];
+        const a = dir === 'right' ? {x0: x1 + 1, x1: x1 + w, y0, y1}
+          : dir === 'left' ? {x0: x0 - w, x1: x0 - 1, y0, y1}
+          : dir === 'down' ? {x0, x1, y0: y1 + 1, y1: y1 + h}
+          : {x0, x1, y0: y0 - h, y1: y0 - 1};
+        added.push(a);
+        boxes.push({x0: Math.min(x0, a.x0), x1: Math.max(x1, a.x1), y0: Math.min(y0, a.y0), y1: Math.max(y1, a.y1)});
+      }
+
+      // Value of a cell of the last block: go back through the steps. A cell outside the block before step k was written
+      // by step k: it takes the value of the cell it mirrors across that step's edge, plus 1. The walk reads typed arrays,
+      // because the draw makes it for every cell of a frame.
+      const before = new Float64Array(4 * steps); // the block before each step: x0, x1, y0, y1
+      const stepDir = new Uint8Array(steps); // 0 right, 1 down, 2 left, 3 up, as in dirs
+      for (let k = 1; k <= steps; k++) {
+        const b = boxes[k - 1];
+        before.set([b.x0, b.x1, b.y0, b.y1], 4 * (k - 1));
+        stepDir[k - 1] = (k - 1) % dirs.length;
+      }
+      const valueAt = (x, y) => {
+        let v = 1;
+        for (let k = steps - 1; k >= 0; k--) {
+          const i = 4 * k;
+          if (x >= before[i] && x <= before[i + 1] && y >= before[i + 2] && y <= before[i + 3]) continue;
+          const d = stepDir[k];
+          if (d === 0) x = 2 * before[i + 1] + 1 - x;
+          else if (d === 2) x = 2 * before[i] - 1 - x;
+          else if (d === 1) y = 2 * before[i + 3] + 1 - y;
+          else y = 2 * before[i + 2] - 1 - y;
+          v += 1;
+        }
+        return v;
+      };
+
+      const canvas = document.getElementById('replication');
+      const ctx = canvas.getContext('2d');
+      const stage = document.getElementById('stage');
+      const glowCanvas = document.getElementById('glow');
+      const gctx = glowCanvas.getContext('2d');
+      document.getElementById('max').textContent = maxValue;
+      const band = document.querySelector('#legend .bar');
+      band.style.background = `linear-gradient(to right, ${hexStops.join(', ')})`;
+      let scrolling = false; // the scroll starts when the band's wipe ends, the moment the band reaches 15
+      // The title card: the first click, tap or key press starts the demo and the music. Browsers allow sound only after a user action,
+      // so the music starts there. M starts it muted; the music then plays silently and the page works the same.
+      // The music data/Merry_Xmas_fra_Poolo.mp3 starts with the scroll (event 2). Reduced motion has no scroll, so it starts with the card.
+      // It is an <audio> element, not a fetch: Chrome blocks fetch() of local files (file://), but plays <audio src> from them.
+      const card = document.getElementById('card');
+      let started = false, soundOn = true;
+      const music = new Audio('data/Merry_Xmas_fra_Poolo.mp3');
+      music.preload = 'auto';
+      const startMusic = () => music.play().catch((err) => console.error('music:', err));
+      // The high-pass filter of the growth. Web Audio cannot take the music from a file:// page (the sound goes silent there),
+      // so the filter is set up only on an http(s) page; on file:// the music plays as before, without it.
+      const onHttp = /^https?:/.test(document.URL);
+      if (!onHttp) document.getElementById('served').hidden = false; // the card says why the filter is missing here
+      let hp = null, out = null; // the filter, and the output gain that mute uses (Web Audio ignores music.muted once it routes the element)
+      band.addEventListener('animationend', () => { scrolling = true; scrollT = leadShift / scrollSpeed; startMusic(); }); // the first letter is at the right edge as the scroll starts
+      const startDemo = (e) => {
+        if (started) return;
+        started = true;
+        soundOn = !(e.type === 'keydown' && e.key.toLowerCase() === 'm');
+        music.muted = !soundOn;
+        removeEventListener('pointerdown', startDemo);
+        removeEventListener('keydown', startDemo);
+        addEventListener('keydown', (ev) => { // M mutes and unmutes; the track keeps running, so it stays in step with the demo
+          if (ev.key.toLowerCase() !== 'm' || ev.repeat) return;
+          soundOn = !soundOn;
+          music.muted = !soundOn;
+          if (out) out.gain.value = soundOn ? 1 : 0;
+        });
+        if (onHttp) {
+          const ac = new AudioContext();
+          hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 20;
+          out = ac.createGain(); out.gain.value = soundOn ? 1 : 0;
+          ac.createMediaElementSource(music).connect(hp).connect(out).connect(ac.destination);
+        }
+        card.style.display = 'none';
+        if (reduced) startMusic(); // no scroll to start the music
+        else band.style.animation = 'reveal 3s linear both'; // the legend's wipe, and with it the scroll, starts now
+      };
+      addEventListener('pointerdown', startDemo);
+      addEventListener('keydown', startDemo);
+      const reduced = !matchMedia('(prefers-reduced-motion: no-preference)').matches;
+      let g = 0; // the build's progress: steps written, plus the fraction of the step in progress
+      let start = null; // time of the start of the build
+      let tourStart = null; // time of the end of the last step, when the tour starts
+      let cycle = 0, cycleAt = 0; // the colour shift, in values, and the time it was last advanced to
+      let camX = 0; // the central view's horizontal centre, in cells, as the last frame drew it
+      // The view. During the build the camera holds startPx until zoomOutStep, then zooms out over the later steps to the
+      // size that shows the whole block (numberPx at least, so the values always show). The seed's corner (0, 0) stays at the
+      // centre of the square (256, 256). During the tour the zoom goes between the lower floor (tourMinPx, or the size that just fills the
+      // square with the block if that is larger) and tourMaxPx pixels per cell and back, the centre moves from the seed to the middle of the block and swings left and
+      // right across it, staying inside the block sideways.
+      const view = (W, H) => {
+        const b = boxes[Math.floor(g)];
+        const f = boxes[steps]; // the whole block
+        const fit = Math.max(numberPx, W / (f.x1 - f.x0 + 1), H / (f.y1 - f.y0 + 1)); // pixels per cell at the last step: the whole block if it fits, else numberPx
+        if (tourStart === null) {
+          const zOut = Math.max(g - zoomOutStep, 0) / (steps - zoomOutStep);
+          const c = startPx * Math.pow(fit / startPx, zOut);
+          return {b, c, cx: 0, cy: 0};
+        }
+        const t = performance.now() - tourStart;
+        const zoom = (1 - Math.cos(2 * Math.PI * t / tourZoomMs)) / 2; // 0 at the floor, 1 at tourMaxPx
+        // the zoom out stops at tourMinPx, or where the view still fills the square with the block if that is larger, so no black shows around the square
+        const bw = b.x1 - b.x0 + 1, bh = b.y1 - b.y0 + 1;
+        const cMin = Math.min(Math.max(W / bw, H / bh, tourMinPx), tourMaxPx);
+        const c = cMin * Math.pow(tourMaxPx / cMin, zoom);
+        const swing = Math.max(0, (bw - W / c) / 2); // as far as the view can go and stay inside the block
+        const lo = b.x0 + W / (2 * c), hi = b.x1 + 1 - W / (2 * c);
+        const cx = Math.min(Math.max((b.x0 + b.x1 + 1) / 2 * zoom + swing * Math.sin(2 * Math.PI * t / tourPanMs), lo), hi);
+        const loY = b.y0 + H / (2 * c), hiY = b.y1 + 1 - H / (2 * c);
+        const cy = Math.min(Math.max((b.y0 + b.y1 + 1) / 2 * zoom, loY), hiY);
+        return {b, c, cx, cy};
+      };
+      const draw = () => {
+        const now = performance.now();
+        sizeStage(now);
+        const W = canvas.width, H = canvas.height;
+        const {b, c, cx, cy} = view(W, H);
+        camX = cx;
+        // pixels are written into one image, then drawn once: a canvas call per cell is too slow for a smooth step
+        const img = ctx.createImageData(W, H);
+        const data = img.data;
+        const fill = (x0, y0, x1, y1, col) => { // pixels [x0, x1) x [y0, y1) take the colour col; the rest stay transparent
+          const [r, g, bl] = col;
+          for (let y = Math.max(y0, 0); y < Math.min(y1, H); y++) {
+            for (let x = Math.max(x0, 0); x < Math.min(x1, W); x++) {
+              const i = 4 * (y * W + x);
+              data[i] = r; data[i + 1] = g; data[i + 2] = bl; data[i + 3] = 255;
+            }
+          }
+        };
+        // only the cells the view shows
+        const x0 = Math.max(b.x0, Math.floor(cx - W / (2 * c)) - 1), x1 = Math.min(b.x1, Math.ceil(cx + W / (2 * c)) + 1);
+        const y0 = Math.max(b.y0, Math.floor(cy - H / (2 * c)) - 1), y1 = Math.min(b.y1, Math.ceil(cy + H / (2 * c)) + 1);
+        // during the tour the colours cycle: the shift grows continuously, and each value takes its shifted colour
+        const shift = cycle; // in values: 0 before the tour, then it moves on at cycleRate()
+        const shownColour = []; // by value, the colour drawn this frame
+        for (let v = 1; v <= maxValue; v++) shownColour[v] = tourStart === null ? colours[v] : cycled(v, shift);
+        // the number written in a cell is the value its colour now shows: the nearest palette value to the shifted one
+        const shownValue = (v) => (tourStart === null ? v : (Math.round(v - 1 + shift) % maxValue) + 1);
+        const labels = []; // [x, y, value] of the cells that get their value written
+        for (let y = y0; y <= y1; y++) {
+          for (let x = x0; x <= x1; x++) {
+            const l = Math.round(W / 2 + (x - cx) * c), r = Math.round(W / 2 + (x + 1 - cx) * c);
+            const t = Math.round(H / 2 + (y - cy) * c), d = Math.round(H / 2 + (y + 1 - cy) * c);
+            const v = valueAt(x, y);
+            fill(l, t, r - 1, d - 1, shownColour[v]); // 1 px gap between cells, which shows the background
+            if (c >= numberPx) labels.push([(l + r - 1) / 2, (t + d - 1) / 2, shownValue(v)]);
+          }
+        }
+        // at the tour start the picture tears: some bands of rows slide sideways, and the tear dies away
+        const tear = tourStart === null ? 0 : Math.max(0, 1 - (now - tourStart) / glitchMs);
+        for (let n = 0; n < 6 && tear > 0; n++) {
+          const y = Math.floor(Math.random() * H), h = 2 + Math.floor(Math.random() * 20);
+          const dx = Math.round((Math.random() * 2 - 1) * 40 * tear);
+          for (let r = y; r < Math.min(H, y + h); r++) {
+            const row = 4 * W * r;
+            if (dx > 0) data.copyWithin(row + 4 * dx, row, row + 4 * (W - dx));
+            else if (dx < 0) data.copyWithin(row, row - 4 * dx, row + 4 * W);
+          }
+        }
+        ctx.putImageData(img, 0, 0);
+
+        const px = (e) => Math.round(W / 2 + (e - cx) * c), py = (e) => Math.round(H / 2 + (e - cy) * c);
+        // each copy gets an outline when it is written: the sheet's medium border, 1 px, just outside the copy, so it
+        // never covers the copy's own cells (the seed has none). It shows where a later copy touches it. Light, not the
+        // sheet's black, which would vanish on the dark stage
+        const k = Math.floor(g);
+        const ow = 1; // the outline's width in px: whole pixels, so no grey anti-aliased edge
+        ctx.fillStyle = '#eee';
+        for (let j = 1; j <= k; j++) {
+          const o = boxes[j];
+          const left = px(o.x0), right = px(o.x1 + 1), top = py(o.y0), bottom = py(o.y1 + 1);
+          ctx.fillRect(left - ow, top - ow, right - left + 2 * ow, ow);
+          ctx.fillRect(left - ow, bottom, right - left + 2 * ow, ow);
+          ctx.fillRect(left - ow, top, ow, bottom - top);
+          ctx.fillRect(right, top, ow, bottom - top);
+        }
+
+        // the newest block is tinted during the build, and lights up when it is written; the flash fades and the stage swells
+        const landed = start === null || reduced ? Infinity : now - start - stepAt[k]; // ms since the newest block was written
+        const flash = Math.exp(-landed / flashMs);
+        stage.style.transform = `translate(-50%, -50%) scale(${1 + kickScale * flash})`;
+        const a = added[k];
+        if (a) {
+          const left = px(a.x0), right = px(a.x1 + 1), top = py(a.y0), bottom = py(a.y1 + 1);
+          if (g < steps) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+            ctx.fillRect(left, top, right - left, bottom - top);
+          }
+          if (flash > 0.01) {
+            ctx.fillStyle = `rgba(255, 255, 255, ${0.8 * flash})`;
+            ctx.fillRect(left, top, right - left, bottom - top);
+          }
+        }
+        // the mirror: a dashed line on the cell edge that the step mirrors across, drawn while the step runs
+        if (k >= 1 && g < steps) {
+          const B = boxes[k - 1], frac = g - k, fade = Math.min(frac * 4, 1, (1 - frac) * 4);
+          const d = (k - 1) % dirs.length, vertical = d % 2 === 0; // 0 right, 1 down, 2 left, 3 up
+          const edge = [B.x1 + 1, B.y1 + 1, B.x0, B.y0][d];
+          const [from, to] = vertical ? [py(B.y0), py(B.y1 + 1)] : [px(B.x0), px(B.x1 + 1)];
+          const at = (vertical ? px(edge) : py(edge)) + 0.5;
+          ctx.strokeStyle = `rgba(0, 176, 240, ${fade})`;
+          ctx.setLineDash([6, 4]);
+          ctx.lineDashOffset = -now / 40;
+          ctx.beginPath();
+          if (vertical) { ctx.moveTo(at, from); ctx.lineTo(at, to); } else { ctx.moveTo(from, at); ctx.lineTo(to, at); }
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        // the values: black and centred in each cell, as in the sheet, drawn over the tint and the outlines
+        ctx.fillStyle = '#000';
+        ctx.font = `${Math.round(c * 0.6)}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (const [lx, ly, v] of labels) ctx.fillText(String(v), lx, ly);
+        // the glow: a blurred copy of the picture, behind it
+        gctx.clearRect(0, 0, W, H);
+        gctx.drawImage(canvas, 0, 0);
+      };
+      canvas.width = canvas.height = 512; // the animation is a 512 x 512 square, in the middle of the page
+      // The colours' rate, from the track's energy above 13 kHz. hiCodes holds one character per 100 ms window of the track: a 13 kHz
+      // high-pass of the sound, its RMS, scaled to the 99th percentile of the windows (the alphabet A-Z a-z 0-9 + / gives 0 to 63; 63 is
+      // at or above that level). The colours move at 0.25 times the fixed pace in silence above 13 kHz, and 3 times at the loudest.
+      // With the music not playing, they move at the fixed pace.
+      const hiCodes = 'RXbZmidabZ41nmz/oj5rqdjeeihSUaQNNRTPLLVSLEIVOGDPZOEGTSMEKZRLEQbUHGSUYGMbZRFNWQIX3fWHNaUOFyrZLGUbNFn0eSGRjRHF7lZJNZZNGuwdOGWkRHh2jVJNdaRH2sdQMedWIq0kSJRkVLW3pdMOofQIuwiQJbmTKl1nWKUwbMJ6udNPmogi02mgZo5sns6ulopsnkf1tjVQfiaLqzeSNRdTIV3gWKOYRNEymXMGSTLEkxYOHOQKFD2eSHLLKNJsmVNGRSTPexWRGMHOQD0gbNLJEYEptZVELHHGW1ZUJNEDJBziXLFLEECkwWNHNDEDB3bTHLGFKJunVMGPRRPfwWPGMELRC0fVMLHBqjrrWSEOGNGT0YSIMFEICxgULFKEGDiuVNHNDFEC1aRHMHFLJwmUOG2f07pxV//hRNNEzfVLLKDxgqrf3VQEJGS0ZUGLDHLBzkVLDLBICmwWREMBIEB3dUGLEBLBsoULDLBKEezXRFMDSREzfYPLHBXFrsYVEKCOFU1ZTFLEGKBykVKCMCIClwWQENBHDB3dUGKEBLCvoVLDMCKDcyXRFMGTJC2gaILHBVDstbSEMGOFT2ZTINEIMCxiXLFMEIDlwVQHLDIDC2aSHMIFNKtmVPHRRTPgwWRGNHTPD0fcJMGBZDotdVELCOGT/bUGLEHMB6sXKCMCICp/XQEMBHDB/hUGMEBMC20WKDPDJDh/YRFNCQQC/nZNYw0xexzj4aPDMGV/cUGLEGMB9tWKDMCICr/XRENBHEB/hUGLFBKC4zVKDPCJEg/YSFLCVSC/neJb67xftthwWUUZXjfcbaY1yomz/pj6trdkffkhTUbQNNTUQMKVSMEIVNHEQZNFGUSMEKZTMFPWRKGXWUFLbVOFKXMHFTZPEHZRHGMdMFETbQUMGFLDODjwWRMKDl/XtZRGGEBMLtsVMHKDOLMVVKELHJLEtZRjsROxgTJHPLLJMIUyZTGMJGStgXOGFMDNDkuWTUQKk5YuWQIOTWSYwpVLIIGQLMVWLEMHJLEubShsSRwfQJIFDJEMIT3bTGMGDQxfYOGFTELEl1XTUQKHFELHHDHFENNspULDIDOLMVWLEKHIKEtaSjtUTvgSJHGDJDMIU3aTGLGDQCvsyphpvu5+/5zz0/5p5rjmfVUTPOUPNHINIHIGOEDEKKDEFNFDDENDDEJMDDEMFCDEOEDDDBADBAAAAAAAAAAAAAAAAAAAA';
+      const hiAlphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+      const hiWinS = 0.1, rateMin = 0.25, rateMax = 3;
+      const cycleRate = () => {
+        if (music.paused || music.ended) return 1;
+        const x = music.currentTime / hiWinS - 0.5; // window i is centred on (i + 0.5) windows, so interpolate between window centres
+        const code = (j) => hiAlphabet.indexOf(hiCodes[Math.min(Math.max(j, 0), hiCodes.length - 1)]);
+        const i = Math.floor(x), f = x - i;
+        const level = Math.min((code(i) + (code(i + 1) - code(i)) * f) / 63, 1);
+        return rateMin + (rateMax - rateMin) * level;
+      };
+
+      // a frame: the build's progress and the picture. The build starts when the scroll freezes after 'rainbow.'; the tour
+      // starts when the last step is written, and the scroll goes on then, as the colours start cycling
+      let scrollT = 0, lastFrame = null, scrollFrozen = false; // the scroll's clock: it stops while the scroll is frozen
+      let endedAt = null; // when the music was seen to end, null while it plays
+      const frame = () => {
+        const now = performance.now();
+        if (lastFrame !== null && scrolling && !scrollFrozen) scrollT += now - lastFrame;
+        lastFrame = now;
+        if (start !== null) {
+          const t = now - start;
+          let k = 0;
+          while (k < steps && stepAt[k + 1] <= t) k++;
+          g = k < steps ? k + (t - stepAt[k]) / (stepAt[k + 1] - stepAt[k]) : steps;
+          if (g === steps && tourStart === null) { tourStart = start + stepAt[steps]; cycleAt = tourStart; scrollFrozen = false; }
+          if (tourStart !== null) { cycle += (now - cycleAt) / cycleMs * cycleRate(); cycleAt = now; } // the colours move on at the rate of the sound above 13 kHz
+          draw();
+        }
+        if (hp && growStart !== null) { // the cutoff sweeps up to 2 kHz in the middle of the growth and back down to normal (20 Hz) at its end
+          const k = Math.min((now - growStart) / growMs, 1), tri = 1 - Math.abs(2 * k - 1); // 0 at the start, 1 in the middle, 0 at the end
+          hp.frequency.value = 20 + 1980 * tri * tri * (3 - 2 * tri);
+        }
+        // the colours fade out endHoldMs after the music ends, over fadeOutMs; the stage goes to the page colour.
+        // If the music is played again (sought back), the fade is cancelled.
+        if (music.ended) { if (endedAt === null) endedAt = now; } else endedAt = null;
+        const held = endedAt === null ? 0 : Math.min(Math.max((now - endedAt - endHoldMs) / fadeOutMs, 0), 1);
+        stage.style.opacity = 1 - held;
+        drawScroller(scrollT);
+        requestAnimationFrame(frame);
+      };
+      // the scroller: letters cut out of a rainbow bar along the foot of the page, in a sine line
+      const scroller = document.getElementById('scroller');
+      const sctx = scroller.getContext('2d');
+      const doorW = 170; // the door at the left end of the scroller, the text goes out through it
+      const startScale = 1, doorScale = 0.15; // the letters' size, as a share of the font, at the right edge and at the door
+      const gapPx = 12; // the gap between the ink of two letters, the same whatever their size
+      const cueInsetPx = 40; // a cue fires once its phrase's last letter is this far inside the right edge, so the phrase is not cut there
+      // a glyph's ink at full size: l px left of its origin, w px wide (a space has no ink, so its advance counts)
+      const glyph = (ch) => {
+        const m = sctx.measureText(ch), l = m.actualBoundingBoxLeft || 0, r = m.actualBoundingBoxRight || 0;
+        return l + r > 0 ? { ch, l, w: l + r } : { ch, l: 0, w: m.width };
+      };
+      // a letter takes its ink at its size, then the gap: so the gap is gapPx whatever the size of the letters
+      const adv = (g, s) => g.w * s + gapPx;
+      // the letters get smaller towards the door, from startScale at the right edge to doorScale at the door
+      const scaleAt = (x) => {
+        const f = Math.min(Math.max((x - doorW) / Math.max(scroller.width - doorW, 1), 0), 1);
+        return doorScale + (startScale - doorScale) * f;
+      };
+      let glyphs = [], leadShift = 0; // leadShift: the scroll's shift at which the first letter is at the right edge
+      // the shift at which the first letter after the lead-in of spaces reaches the right edge, by bisection on the layout of drawScroller
+      const leadShiftPx = () => {
+        const W = scroller.width, first = scrollText.search(/\S/);
+        const xFirst = (shift) => {
+          let x = W - shift;
+          for (let j = 0; j < first; j++) x += adv(glyphs[j], scaleAt(x));
+          return x;
+        };
+        let lo = 0, hi = W;
+        while (xFirst(hi) > W) hi *= 2;
+        for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (xFirst(mid) > W) lo = mid; else hi = mid; }
+        return hi;
+      };
+      const sizeScroller = () => {
+        scroller.width = innerWidth; scroller.height = 160;
+        sctx.font = 'bold 96px monospace'; sctx.textBaseline = 'middle';
+        glyphs = Array.from(scrollText, glyph);
+        leadShift = leadShiftPx();
+      };
+      sizeScroller();
+      addEventListener('resize', sizeScroller);
+      // the scrolltext's cues: each fires once, when its phrase is whole on screen
+      const shown = (id) => { document.getElementById(id).style.visibility = 'visible'; };
+      const hidden = (id) => { document.getElementById(id).style.visibility = 'hidden'; };
+      let textDone = false; // the scrolltext runs once; when its last letter has gone behind the door, the screenshots are removed
+      const endOf = (phrase) => scrollText.indexOf(phrase) + phrase.length - 1; // the index of the phrase's last letter in scrollText
+      const cues = [
+        {end: endOf('After six steps.'), done: false, fire: () => shown('steps')}, // the right screenshot
+        {end: endOf('After 10 steps.'), done: false, fire: () => shown('excel')}, // the left screenshot
+        {end: endOf('rainbow.'), done: false, fire: () => { // the scroll freezes just after this sentence, and the central build starts
+          scrollFrozen = true; start = performance.now();
+          stepsOnKicks(music.currentTime);
+        }},
+      ];
+      // after the text has passed, the square grows to the larger side of the window, so no black band is left around it.
+      // It grows over growMs with an ease in and out. The stage and both canvases take the new size each time it changes:
+      // the picture is drawn at that resolution, not stretched
+      let growStart = null; // when the growing starts: null until the text has passed
+      const growMs = 8000; // the time the square takes to reach the window's larger side
+      const sideAt = (now) => {
+        if (growStart === null) return 512;
+        const k = Math.min((now - growStart) / growMs, 1), e = k * k * (3 - 2 * k); // smoothstep: slow at both ends
+        return 512 + (Math.max(innerWidth, innerHeight) - 512) * e;
+      };
+      let side = 512;
+      // the glow's blur: 6px at the build size, tapering to 2px as the square reaches the window (a blur over a large canvas is the costly part)
+      const glowBlurAt = (s) => 6 - 4 * Math.min(Math.max((s - 512) / Math.max(Math.max(innerWidth, innerHeight) - 512, 1), 0), 1);
+      const sizeStage = (now) => {
+        const next = Math.round(sideAt(now));
+        if (next === side) return;
+        side = next;
+        stage.style.width = stage.style.height = side + 'px';
+        glowCanvas.style.filter = `blur(${glowBlurAt(side).toFixed(2)}px)`;
+        canvas.width = canvas.height = glowCanvas.width = glowCanvas.height = side;
+      };
+      addEventListener('resize', () => { if (growStart !== null) sizeStage(performance.now()); });
+      const drawScroller = (t) => {
+        const W = scroller.width, H = scroller.height, n = glyphs.length;
+        const shift = t * scrollSpeed; // px the text has moved to the left
+        sctx.clearRect(0, 0, W, H);
+        // the rainbow bar, which moves horizontally with the central view: left as the view moves right, across the whole block,
+        // and the palette repeats every screen width
+        const blk = boxes[steps], ox = -(camX - blk.x0) / (blk.x1 - blk.x0 + 1) * W; // the palette's start, in px
+        const x0 = ((ox % W) + W) % W - W, L = W - x0;
+        const bar = sctx.createLinearGradient(x0, 0, W, 0);
+        for (let c = 0; c * W < L; c++) {
+          hexStops.forEach((h, k) => {
+            const pos = (c * W + k * W / hexStops.length) / L;
+            if (pos <= 1) bar.addColorStop(pos, h);
+          });
+        }
+        // the letters are filled with the bar, so the rainbow shows only through them; the background stays the page colour.
+        // The text starts at the right edge and moves left: off is the screen x of its start
+        sctx.fillStyle = bar;
+        const off = W - shift;
+        // the letters are lifted, so the dark stops of the rainbow and the small letters by the door stay readable
+        // (where canvas filters are not supported, the letters are drawn as they are)
+        sctx.filter = 'brightness(1.6)';
+        // the text runs once: letter j starts after letter j-1, from the right edge to the door; nothing follows its last letter
+        for (let j = 0, x = off; j < n && x < W; j++) {
+          const g = glyphs[j];
+          // the letters get smaller towards the door, from startScale at the right edge to doorScale at the door
+          const s = scaleAt(x);
+          for (const cue of cues) { // a cue fires when its phrase's last letter is whole on screen
+            if (!cue.done && cue.end === j && x > doorW && x + g.w * s <= W - cueInsetPx) { cue.done = true; cue.fire(); }
+          }
+          if (j === n - 1 && !textDone && x + g.w * s <= doorW) { // the last letter is behind the door: the text has passed
+            textDone = true; hidden('steps'); hidden('excel'); // the screenshots go, then the band goes, then the square grows
+            hidden('legend'); growStart = performance.now();
+          }
+          if (x + g.w * s > doorW) { // a letter behind the door is hidden
+            sctx.save();
+            sctx.translate(x + g.l * s, H / 2 + Math.sin(x * 0.03 + performance.now() * 0.006) * 20); // the wave runs on the wall clock, so it goes on while the scroll is frozen
+            sctx.scale(s, s);
+            sctx.shadowColor = 'rgba(255, 220, 170, 0.9)'; sctx.shadowBlur = 22; // a warm glow, so the letters shine
+            sctx.fillText(g.ch, 0, 0);
+            // a second pass, added on top without glow: it lifts the dark stops of the rainbow so no letter goes dull
+            sctx.shadowColor = 'transparent';
+            sctx.globalCompositeOperation = 'lighter'; sctx.globalAlpha = 0.5;
+            sctx.fillText(g.ch, 0, 0);
+            sctx.restore();
+          }
+          x += adv(g, s);
+        }
+        sctx.filter = 'none';
+        // the door, drawn over the letters that go behind it, with its title
+        sctx.fillStyle = '#07070b';
+        sctx.fillRect(0, 0, doorW, H);
+        sctx.beginPath(); sctx.arc(doorW - 18, H / 2, 4, 0, 2 * Math.PI); sctx.fillStyle = '#ccc'; sctx.fill();
+        sctx.save();
+        sctx.font = 'bold 15px monospace'; sctx.textAlign = 'center'; sctx.fillStyle = '#ccc';
+        sctx.fillText('GoodBye 2026!', doorW / 2, H / 2);
+        sctx.restore();
+      };
+
+      if (reduced) {
+        g = steps; // the finished block at once, without the build or the tour
+        scroller.style.display = 'none';
+        shown('steps'); shown('excel');
+        draw();
+      } else {
+        frame();
+      }
+    </script>
+  </body>
+
+</html>
