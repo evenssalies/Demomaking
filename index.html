@@ -28,7 +28,8 @@
       .heart {display: none; position: fixed; z-index: 2; pointer-events: none; line-height: 0}
       * {cursor: none !important} /* le cœur remplace la flèche partout sur la page */
       #stars {position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none}
-      #sound {position: relative; left: 399px; box-sizing: content-box; width: 10ch; text-align: left; font: 10px monospace; color: #33ff33; background: #000; border: 0; padding: 2px 4px}
+      #card {position: fixed; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #000; color: rgba(192, 170, 199, 0.74); font: 14px monospace; cursor: pointer !important}
+      #card h1 {margin: 0; font: bold 28px monospace; color: #33ff33}
       .term {position: fixed; top: 0; bottom: 0; right: 0; z-index: 1; width: 26ch; margin: 0; padding: 4px 0 4px 4px; font: 8px/10px monospace; text-align: right; color: #33ff33; text-shadow: 0 0 3px #33ff33; background: rgba(0, 0, 0, 0.85); overflow: hidden; pointer-events: none}
       #clock {position: fixed; top: 0; left: 0; z-index: 1; padding: 4px; font: 10px/1 monospace; color: #33ff33; text-shadow: 0 0 3px #33ff33; background: rgba(0, 0, 0, 0.85); pointer-events: none}
       .eye {position: absolute; top: 121px; width: 10px; height: 10px; border-radius: 50%; mix-blend-mode: color; pointer-events: none}
@@ -69,6 +70,11 @@
    </head>
   <!-- Corps-->
   <body>
+  <div id="card">
+    <h1>FRequency (FRq)</h1>
+    <p>click or press Tab to start with sound</p>
+    <p>press M to start muted, and M again to toggle sound</p>
+  </div>
   <svg width="0" height="0" style="position: absolute">
     <!-- luminance -> alpha : le noir de l'image devient transparent -->
     <filter id="key" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  10 10 10 0 0"/></filter>
@@ -78,8 +84,7 @@
   <p>
     <b>mestaty, roukmoute, ulrick^MoonShine, xoofx, xt95</b><br/>
     <b>Ex-member: xtrium (2007-2013), hepterida^Invaders^MoonShine, bexxx^MoonShine (2024)</b><br/>
-    <b>hepterida & bexxx, thanks for your beautiful graphs; sorry for not having composed some sound for you! (ulrick)</b><br/>
-    <button id="sound" hidden>sound: off</button>
+    <b>hepterida & bexxx, thanks for your beautiful graphs; sorry for not having composed some sound for you! (ulrick)</b>
   </p>
   <p>
     hepterida<br/>
@@ -93,20 +98,25 @@
   <canvas id="stars"></canvas>
   <pre id="term" class="term"></pre>
   <div id="clock">00:00.0</div>
-  <script type="module">
-    import { groups } from './groups.js';
-    // Séquence de 60 s, trois phases de 20 s : les étoiles tournent dans un sens, puis dans l'autre ; le logo du milieu (phases 1 et 3) et celui du bas (phases 2 et 3) s'animent
+  <script src="groups.js"></script>
+  <script src="data/bell-notes.js"></script>
+  <script>
+    // Trois phases, qui se suivent à chaque changement de phase : les étoiles tournent dans un sens, puis dans l'autre ; le logo du milieu (phases 1 et 3) et celui du bas (phases 2 et 3) s'animent
     const sequence = [{spin: 1, mid: true, bottom: false}, {spin: -1, mid: false, bottom: true}, {spin: 1, mid: true, bottom: true}];
-    // Horloge de la démo : 0 au chargement de la page. Elle suit performance.now() tant que la musique n'a pas démarré, puis l'horloge audio, qui ne dérive pas ; au passage de l'une à l'autre, la position ne saute pas
-    const perfStart = performance.now();
-    let audio = null; // {ctx, at, offset} : la musique a démarré à la seconde offset de la démo, à l'instant at de l'horloge audio
-    const demoTime = () => audio
-      ? audio.offset + Math.max(0, audio.ctx.currentTime - (audio.ctx.outputLatency ?? 0) - audio.at) // position entendue : le retard de sortie du son est retiré (Chrome seulement, ailleurs 0)
-      : (performance.now() - perfStart) / 1000;
-    const current = () => sequence[Math.floor(demoTime() / 20) % sequence.length];
-    // Déclencheurs : at(t, fn) lance fn une fois, quand la démo atteint la seconde t (à l'image près)
-    const cues = [];
-    const at = (t, fn) => { cues.push({t, fn}); cues.sort((a, b) => a.t - b.t); };
+    // Horloge de la démo : 0 tant que la démo n'a pas commencé (premier clic ou Tab), puis la position de la musique, qui ne dérive pas
+    let started = false; // la démo tourne : son horloge et ses animations (false tant que le titre est affiché)
+    const music = new Audio('data/Stars_and_Snow.mp3'); // la musique : un élément <audio> (voir plus bas), déclaré ici car l'horloge la lit
+    music.preload = 'auto';
+    music.loop = true; // la musique recommence à la fin : les déclencheurs repartent aussi (voir tick)
+    const demoTime = () => started ? music.currentTime : 0;
+    // Changements de phase, calés sur la grosse caisse (60–100 Hz) de la piste : premier et dernier coup de chaque passage de batterie, à 19,05 s, 46,5 s, 71,5 s (reprise accentuée de la grosse caisse) et 175,3 s
+    const phaseChanges = [19.05, 46.5, 71.5, 175.3];
+    const current = () => sequence[phaseChanges.filter((c) => demoTime() >= c).length % sequence.length];
+    // Déclencheurs : at(t, fn) lance fn quand la démo atteint la seconde t (à l'image près), à chaque passage de la musique (armCues)
+    const cueList = [];
+    let cues = [];
+    const at = (t, fn) => { cueList.push({t, fn}); cueList.sort((a, b) => a.t - b.t); };
+    const armCues = () => { cues = cueList.map((c) => ({...c})); };
     const level = {spin: 1, mid: 0, bottom: 0}; // niveaux adoucis : ils glissent d'une phase à l'autre au lieu de basculer
     // Mise à l'échelle : le contenu entier tient dans la hauteur de la fenêtre, sans barre de défilement
     const fit = () => {
@@ -136,7 +146,11 @@
     };
     showClock();
     if (matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+      let last = 0; // position de la démo à l'image précédente : plus petite après une boucle (ou un retour en arrière)
       const tick = () => {
+        if (!started) { requestAnimationFrame(tick); return; }
+        if (demoTime() < last) armCues();
+        last = demoTime();
         while (cues.length && cues[0].t <= demoTime()) cues.shift().fn();
         const ph = current();
         level.spin += (ph.spin - level.spin) * 0.012;
@@ -155,7 +169,9 @@
       const notes = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
       const pompom = {x: 284, y: 74}; // pompon du bonnet, en pixels de l'image hepterida
       const newNote = (z) => ({angle: Math.random() * 2 * Math.PI, z, note: notes[Math.floor(Math.random() * notes.length)]});
-      const stars = Array.from({length: 100}, () => newNote(0.02 + Math.random() * 0.98));
+      // une étoile par note de cloche entendue depuis le début de la piste (bellNotes)
+      const bellsSoFar = () => { let n = 0; while (n < bellNotes.length && bellNotes[n] <= demoTime()) n++; return n; };
+      const stars = [];
       const midLogo = document.querySelector('p:nth-of-type(2) > img');
       const blur = document.createElement('div'); // flou local du logo du milieu, seulement sous les notes qui le traversent
       blur.style.cssText = 'position: fixed; inset: 0; pointer-events: none; backdrop-filter: blur(3px); display: none';
@@ -164,6 +180,7 @@
       resize();
       addEventListener('resize', resize);
       const frame = () => {
+        if (!started) { requestAnimationFrame(frame); return; }
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         const img = document.querySelector('.frame img');
         const box = img.getBoundingClientRect();
@@ -172,6 +189,10 @@
         const oy = box.top + pompom.y * k;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
+        // le nombre d'étoiles suit les notes entendues : chaque note en fait naître une, au pompon ; au retour au début de la piste, elles repartent de zéro
+        const bells = bellsSoFar();
+        while (stars.length < bells) stars.push(newNote(1));
+        stars.length = bells;
         for (const s of stars) {
           s.z -= 0.0005;
           if (s.z <= 0.02) Object.assign(s, newNote(1));
@@ -233,16 +254,23 @@
       // willReadFrequently : sans lui, toDataURL attend le GPU à chaque image (environ 17 ms)
       const cvx = cv.getContext('2d', { willReadFrequently: true });
       const data = cvx.createImageData(W, H);
-      let t = 0;
       let mapReady = false; // le filtre ne s'applique qu'une fois la première carte chargée, pour éviter un saut
+      const probe = new Image(); // charge la première carte (voir warp) pour savoir quand elle est prête
+      probe.onload = () => { mapReady = true; };
       const disp = document.querySelector('#lens feDisplacementMap');
+      // lensAt(s) : position de la masse (en pixels de l'image) et force de la lentille à la seconde s de la démo, pour le console
+      // (window.lensAt(55) → {x, y, strength}). Force : 0 avant 50 s et après 70 s, 1 à 60 s, quand le tempo ralentit puis reprend
+      const lensAt = (s) => {
+        const a = 0.3 * s; // angle : 0,3 rad par seconde de musique
+        const x = (s - 50) / 20;
+        return {x: 192 + 150 * Math.cos(a), y: 136 + 70 * Math.sin(1.7 * a), strength: x > 0 && x < 1 ? Math.sin(Math.PI * x) : 0};
+      };
+      window.lensAt = lensAt;
       const warp = () => {
-        const k = level.mid; // force de la lentille : 0 hors de sa phase, 1 pleine
+        const {x: bx, y: by, strength: k} = lensAt(demoTime());
         logo.style.filter = k > 0.01 && mapReady ? 'url(#lens)' : 'none';
         if (k <= 0.01) { requestAnimationFrame(warp); return; }
         disp.setAttribute('scale', 120 * k);
-        t += 0.005;
-        const bx = 192 + 150 * Math.cos(t), by = 136 + 70 * Math.sin(1.7 * t); // position de la masse, en pixels de l'image
         for (let j = 0; j < H; j++) {
           for (let i = 0; i < W; i++) {
             const dx = (i + 0.5) * C - bx, dy = (j + 0.5) * C - by;
@@ -257,12 +285,10 @@
         }
         cvx.putImageData(data, 0, 0);
         lensMap.setAttribute('href', cv.toDataURL());
+        if (!probe.src) probe.src = lensMap.getAttribute('href'); // une seule fois, dès la première carte : son chargement ouvre le filtre
         requestAnimationFrame(warp);
       };
       warp();
-      const probe = new Image();
-      probe.onload = () => { mapReady = true; };
-      probe.src = lensMap.getAttribute('href');
     }
     // Cœur rouge bosselé qui suit la souris partout sur la page et remplace la flèche
     const heart = document.createElement('span');
@@ -307,14 +333,16 @@
         if (e.deltaY > 0) speed = Math.min(speed + (e.deltaMode ? e.deltaY * 16 : e.deltaY) / 50, 30);
       }, {passive: true});
       setInterval(() => {
+        if (!started) return;
         for (let n = 1 + Math.floor(speed); n > 0; n--) type();
         speed *= 0.95;
       }, 45);
       addEventListener('resize', () => { while (lines.length > rows() - 1) lines.shift(); draw(typed); });
-      // son de la distorsion : créé au premier clic, car le navigateur n'autorise le son qu'après une action de l'utilisateur
-      const sound = document.getElementById('sound');
-      sound.hidden = false;
-      let ctx = null, reverb = null, soundOn = false;
+      // son : le contexte audio sert aux distorsions ; la musique (data/Stars_and_Snow.mp3) est un élément <audio>, pas un fetch : Chrome bloque
+      // fetch() des fichiers locaux (file://), mais joue <audio src> depuis eux. Elle est prête au chargement, mais ne joue qu'après le premier
+      // clic ou Tab, le navigateur n'autorisant le son qu'après une action de l'utilisateur
+      const ctx = new AudioContext();
+      let soundOn = true, starting = false; // starting : le premier clic ou Tab a été reçu
       // réverbération : bruit qui s'éteint sur 2,5 s, passé dans un ConvolverNode (normalisé par défaut)
       const makeReverb = () => {
         const n = Math.floor(ctx.sampleRate * 2.5);
@@ -328,6 +356,7 @@
         conv.connect(ctx.destination);
         return conv;
       };
+      const reverb = makeReverb();
       const blip = () => {
         const dur = 0.4;
         const t = ctx.currentTime;
@@ -374,30 +403,31 @@
         lp.connect(send).connect(reverb);
         crackle.start(t);
       };
-      // musique data/2009_Toto_Mix.mp3 : elle démarre à la position de la démo au moment où elle est prête, et continue en silence quand le son est coupé, pour que l'horloge ne s'arrête pas
-      let musicGain = null;
-      const startMusic = async () => {
-        const buffer = await ctx.decodeAudioData(await (await fetch('data/2009_Toto_Mix.mp3')).arrayBuffer());
-        const offset = demoTime();
-        musicGain = ctx.createGain();
-        musicGain.gain.value = soundOn ? 1 : 0;
-        musicGain.connect(ctx.destination);
-        const src = ctx.createBufferSource();
-        src.buffer = buffer;
-        src.connect(musicGain);
-        const at = ctx.currentTime;
-        src.start(at, offset);
-        audio = {ctx, at, offset};
+      // Le titre : le premier clic ou Tab lance la démo avec le son ; M la lance en sourdine, et M bascule ensuite le son.
+      // La musique et l'animation partent au même instant : l'horloge de la démo (demoTime) part de 0 avec la musique, et tout
+      // ce qui bouge attend started. Le contexte audio est déjà prêt : resume() ne fait que l'autoriser après le geste.
+      const card = document.getElementById('card');
+      const setSound = (on) => { soundOn = on; music.muted = !on; };
+      const startDemo = async (withSound) => {
+        starting = true;
+        soundOn = withSound;
+        music.muted = !soundOn; // en sourdine, la piste joue quand même : l'horloge ne s'arrête pas
+        await ctx.resume(); // les distorsions passent par ce contexte audio
+        await music.play();
+        started = true;
+        card.remove();
+        setTimeout(glitch, 10000 + Math.random() * 10000); // la distorsion au hasard commence avec la démo
       };
-      sound.addEventListener('click', () => {
-        if (!ctx) {
-          ctx = new AudioContext();
-          reverb = makeReverb();
-          startMusic().catch((e) => console.error('musique :', e));
+      const start = (withSound) => startDemo(withSound).catch((e) => { starting = false; console.error('musique :', e); });
+      addEventListener('pointerdown', () => { if (!starting) start(true); });
+      addEventListener('keydown', (e) => {
+        if (e.repeat) return;
+        const key = e.key.toLowerCase();
+        if (key === 'tab' && !starting) start(true);
+        else if (key === 'm') {
+          if (starting) setSound(!soundOn);
+          else start(false);
         }
-        soundOn = !soundOn;
-        sound.textContent = soundOn ? 'sound: on' : 'sound: off';
-        musicGain?.gain.setTargetAtTime(soundOn ? 1 : 0, ctx.currentTime, 0.02); // fondu, sans clic
       });
       // distorsion : le terminal se déforme et, si le son est activé, le son saute
       const distort = () => {
@@ -415,12 +445,13 @@
         distort();
         setTimeout(glitch, 10000 + Math.random() * 10000);
       };
-      setTimeout(glitch, 10000 + Math.random() * 10000);
-      at(20, distort); // une fois, à 20 s de la démo, le moment où la phase change
+      at(20, distort); // une fois, à 20 s de la démo
       at(30, flash); // une fois, à 30 s de la démo
       at(40, flash); // une fois, à 40 s de la démo
-      at(60, distort); // une fois, à 60 s de la démo, le moment où la phase revient à la première
+      at(60, distort); // une fois, à 60 s de la démo
+      armCues();
     } else {
+      document.getElementById('card').remove(); // no animation to start: the title card goes
       sorted.slice(-(rows() - 1)).forEach((g) => lines.push(g));
       draw('');
     }
